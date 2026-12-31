@@ -33,6 +33,7 @@ export interface Extras {
 export interface RecordedPayment {
   id: string;
   method: PaymentMethod;
+  receivedAt?: number;
   paise: number;
 }
 
@@ -54,17 +55,31 @@ export interface Draft {
   override: PriceOverride | null;
 }
 
+export interface Tariff {
+  short: { minutes: number; paise: number };
+  long: { minutes: number; paise: number };
+}
+
 export interface Session {
   id: string;
   orderId: string;
   machineId: string;
   startsAt: number;
+  endedAt?: number | null;
+  createdAt?: number;
+  updatedAt?: number;
+  tariff?: Tariff;
+  originalPaise?: number;
+  originalMinutes?: number;
+  originalCalculatedPaise?: number | null;
+  calculatedPaise?: number | null;
   endsAt: number;
   time: TimeChoice;
   paise: number;
 }
 
 export interface Order {
+  version?: number;
   id: string;
   number: number;
   draft: Draft;
@@ -83,9 +98,33 @@ export interface CounterSnapshot {
   draft: Draft;
   orders: Order[];
   confirmationId: string | null;
+  operations?: Record<string, string>;
+}
+
+export interface FloorSnapshot {
+  orders: Order[];
+  serverNow?: number;
+}
+
+export type FloorAction =
+  | { kind: "extend"; sessions: { id: string; minutes: number; paise?: number; reason?: string }[]; confirmAdjustment: boolean }
+  | { kind: "end"; ids: string[] }
+  | { kind: "extras"; extras: Extras }
+  | { kind: "payment"; payment: RecordedPayment }
+  | { kind: "payments"; payments: RecordedPayment[] };
+
+export interface FloorCommand {
+  id: string;
+  orderId: string;
+  version: number;
+  action: FloorAction;
 }
 
 export interface CounterRepository {
+  refresh(): Promise<FloorSnapshot>;
+  watch(onChange: () => void, onConnection: (connected: boolean) => void): () => void;
+  mutate(command: FloorCommand): Promise<Order>;
+
   load(): Promise<CounterSnapshot>;
   saveDraft(draft: Draft, revision: number): Promise<CounterSnapshot>;
   start(draft: Draft, revision: number): Promise<CounterSnapshot>;

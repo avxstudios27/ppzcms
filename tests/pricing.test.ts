@@ -86,6 +86,8 @@ test("order, payments and independent sessions represent one checked commit", ()
   assert.equal(new Set(order.sessions.map(({ id }) => id)).size, 3);
   assert.equal(new Set(order.sessions.map(({ startsAt }) => startsAt)).size, 1);
   assert.equal(order.sessions[1].endsAt, start + 90 * 60_000);
+  assert.equal(occupiedMachines([order], order.sessions[1].endsAt).has("ps5-02"), true);
+  order.sessions[1].endedAt = order.sessions[1].endsAt;
   assert.equal(occupiedMachines([order], order.sessions[1].endsAt).has("ps5-02"), false);
   assert.throws(() => createOrder(draft, [order], start + 1), /occupied/);
 });

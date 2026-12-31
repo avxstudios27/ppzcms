@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Dialog } from "@/components/portal/dialog";
 import type { Extras, PaymentMethod, RecordedPayment } from "@/lib/counter-types";
 import { amountInput, MAGGI_PAISE, money, parseAmount, tokensPrice, validAmount } from "@/lib/pricing";
@@ -8,14 +8,26 @@ function FormDialog({ title, submitLabel, children, onApply, onClose }: {
   title: string;
   submitLabel: string;
   children: ReactNode;
-  onApply: () => string | void;
+  onApply: () => string | void | Promise<string | void>;
   onClose: () => void;
 }) {
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submitted = useRef(false);
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    setError(onApply() ?? "");
+    if (submitted.current) return;
+    submitted.current = true;
+    setBusy(true);
+    try {
+      setError(await onApply() ?? "");
+    } catch {
+      setError("The action could not be confirmed. Try again.");
+    } finally {
+      submitted.current = false;
+      setBusy(false);
+    }
   }
 
   return (
@@ -24,8 +36,8 @@ function FormDialog({ title, submitLabel, children, onApply, onClose }: {
         {children}
         {error && <p className="field-error" role="alert">{error}</p>}
         <div className="dialog-actions">
-          <button className="outline-button" type="button" onClick={onClose}>Cancel</button>
-          <button className="primary-button" type="submit">{submitLabel}</button>
+          <button className="outline-button" type="button" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="primary-button" type="submit" disabled={busy}>{busy ? "Saving…" : submitLabel}</button>
         </div>
       </form>
     </Dialog>
@@ -34,7 +46,7 @@ function FormDialog({ title, submitLabel, children, onApply, onClose }: {
 
 export function ExtrasDialog({ extras, onApply, onClose }: {
   extras: Extras;
-  onApply: (extras: Extras) => string | void;
+  onApply: (extras: Extras) => string | void | Promise<string | void>;
   onClose: () => void;
 }) {
   const [maggi, setMaggi] = useState(String(extras.maggi));
@@ -71,10 +83,11 @@ export function ExtrasDialog({ extras, onApply, onClose }: {
 export function PaymentDialog({ payment, maximum, onApply, onClose }: {
   payment?: RecordedPayment;
   maximum: number;
-  onApply: (payment: RecordedPayment) => void;
+  onApply: (payment: RecordedPayment) => string | void | Promise<string | void>;
   onClose: () => void;
 }) {
   const [amount, setAmount] = useState(payment ? amountInput(payment.paise) : "");
+  const [paymentId] = useState(() => payment?.id ?? crypto.randomUUID());
   const [method, setMethod] = useState<PaymentMethod>(payment?.method ?? "Cash");
 
   return (
@@ -82,7 +95,7 @@ export function PaymentDialog({ payment, maximum, onApply, onClose }: {
       const paise = parseAmount(amount);
       if (paise === null || paise === 0) return "Enter a payment greater than ₹0.";
       if (paise > maximum) return `Enter a payment of ${money(maximum)} or less.`;
-      onApply({ id: payment?.id ?? crypto.randomUUID(), method, paise });
+      return onApply({ id: paymentId, method, paise });
     }}>
       <p className="muted">Record money already received. Available balance {money(maximum)}.</p>
       <Field label="Amount received (₹)"><MoneyInput value={amount} onChange={(event) => setAmount(event.target.value)} data-initial-focus /></Field>

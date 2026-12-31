@@ -1,6 +1,7 @@
 import { createDraft } from "./catalog.ts";
 import { CounterError, createOrder, occupiedMachines } from "./order.ts";
-import type { CounterRepository, CounterSnapshot, Draft } from "./counter-types.ts";
+import { applyFloorAction } from "./floor.ts";
+import type { CounterRepository, CounterSnapshot, Draft, Order } from "./counter-types.ts";
 
 const databaseName = "powerplay-zone-counter";
 const storeName = "counter";
@@ -43,13 +44,13 @@ function initialState(): CounterSnapshot {
   };
 }
 
-async function transact(update: (state: CounterSnapshot) => CounterSnapshot): Promise<CounterSnapshot> {
+async function transact(key: string, update: (state: CounterSnapshot) => CounterSnapshot): Promise<CounterSnapshot> {
   const db = await openDatabase();
 
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(storeName, "readwrite");
     const store = transaction.objectStore(storeName);
-    const read = store.get(stateKey);
+    const read = store.get(key);
     let written = false;
     let result: CounterSnapshot;
     let failure: unknown;
@@ -63,7 +64,7 @@ async function transact(update: (state: CounterSnapshot) => CounterSnapshot): Pr
         const previous = stored ?? initialState();
         result = update(previous);
         if (!stored || result !== previous) {
-          store.put(result, stateKey);
+          store.put(result, key);
           written = true;
         }
       } catch (error) {
@@ -78,7 +79,7 @@ async function transact(update: (state: CounterSnapshot) => CounterSnapshot): Pr
       if (written && typeof BroadcastChannel === "function") {
         try {
           const channel = new BroadcastChannel(counterUpdates);
-          channel.postMessage(result.revision);
+          channel.postMessage(key);
           channel.close();
         } catch {
           // Other tabs still recheck the committed state before writing.
@@ -94,13 +95,45 @@ function assertCurrent(state: CounterSnapshot, draft: Draft, revision: number) {
   }
 }
 
-export const browserCounter: CounterRepository = {
-  load: () => transact((state) => state),
-  saveDraft: (draft, revision) => transact((state) => {
+export function draftCounter(key = stateKey): CounterRepository & {
+  confirm(draft: Draft, revision: number, order: Order): Promise<CounterSnapshot>;
+} {
+  return {
+  refresh: async () => ({ orders: (await transact(key, (state) => state)).orders }),
+  watch(onChange, onConnection) {
+    onConnection(true);
+    const channel = new BroadcastChannel(counterUpdates);
+    channel.onmessage = (event) => { if (event.data === key) onChange(); };
+    return () => channel.close();
+  },
+  confirm: (draft, revision, order) => transact(key, (state) => {
+    if (state.confirmationId === order.id) return state;
+    assertCurrent(state, draft, revision);
+    return { ...state, draft: { ...draft, number: order.number }, confirmationId: order.id, revision: state.revision + 1 };
+  }),
+  mutate: async (command) => {
+    const state = await transact(key, (previous) => {
+      const order = previous.orders.find(({ id }) => id === command.orderId);
+      if (!order) throw new CounterError("This bill is unavailable.");
+      const entry = previous.operations?.[command.id];
+      if (entry === JSON.stringify(command)) return previous;
+      if (entry) throw new CounterError("This action identifier is already in use.");
+      if ((order.version ?? 0) !== command.version) throw new CounterError("The bill changed. Review it before retrying.");
+      const updated = applyFloorAction(order, command.action, Date.now());
+      return {
+        ...previous,
+        orders: previous.orders.map((item) => item.id === order.id ? updated : item),
+        operations: { ...previous.operations, [command.id]: JSON.stringify(command) },
+      };
+    });
+    return state.orders.find(({ id }) => id === command.orderId)!;
+  },
+  load: () => transact(key, (state) => state),
+  saveDraft: (draft, revision) => transact(key, (state) => {
     assertCurrent(state, draft, revision);
     return { ...state, draft, revision: state.revision + 1 };
   }),
-  start: (draft, revision) => transact((state) => {
+  start: (draft, revision) => transact(key, (state) => {
     const existing = state.orders.find(({ id }) => id === draft.id);
     if (existing && state.confirmationId === existing.id) return state;
     assertCurrent(state, draft, revision);
@@ -114,7 +147,7 @@ export const browserCounter: CounterRepository = {
       orders: [...state.orders, order],
     };
   }),
-  newEntry: (confirmationId) => transact((state) => {
+  newEntry: (confirmationId) => transact(key, (state) => {
     if (state.confirmationId !== confirmationId) return state;
 
     return {
@@ -126,4 +159,7 @@ export const browserCounter: CounterRepository = {
     };
   }),
   getOccupiedMachines: occupiedMachines,
-};
+  };
+}
+
+export const browserCounter = draftCounter();

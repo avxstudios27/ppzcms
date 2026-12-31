@@ -1,1 +1,1 @@
-export { default } from "./new-entry/page";
+export { default } from "./live-floor/page";

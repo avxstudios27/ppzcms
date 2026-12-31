@@ -1,10 +1,13 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import Image from "next/image";
 import type { SaveState } from "@/features/new-entry/use-counter";
 import { Artwork } from "./artwork";
 
 const navigation = [
-  { label: "Live floor", icon: "floor" },
+  { label: "Live floor", icon: "floor", href: "/live-floor/" },
   { label: "New entry", icon: "plus", href: "/new-entry/" },
   { label: "Quick sale", icon: "flash" },
   { label: "Daily register", icon: "book" },
@@ -19,7 +22,9 @@ const statusLabels: Record<SaveState, string> = {
   error: "Changes could not be saved",
 };
 
-export function Sidebar({ saveState }: { saveState: SaveState }) {
+export function Sidebar({ saveState, onSignOut }: { saveState: SaveState; onSignOut?: () => Promise<void> }) {
+  const path = usePathname();
+
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
@@ -31,8 +36,9 @@ export function Sidebar({ saveState }: { saveState: SaveState }) {
       <nav aria-label="Workspace" className="sidebar-nav">
         {navigation.map(({ label, icon, href }) => {
           const content = <><Artwork name={icon} size={20} /><span>{label}</span></>;
+          const current = href && (path.replace(/\/$/, "") === href.replace(/\/$/, "") || (path === "/" && icon === "floor"));
           return href
-            ? <Link key={label} href={href} className="nav-item current" aria-current="page">{content}</Link>
+            ? <Link key={label} href={href} className={current ? "nav-item current" : "nav-item"} aria-current={current ? "page" : undefined}>{content}</Link>
             : <span key={label} role="link" aria-disabled="true" title="Unavailable in this milestone" className={`nav-item ${icon === "lock" ? "owner-nav" : ""}`}>{content}</span>;
         })}
       </nav>
@@ -41,7 +47,7 @@ export function Sidebar({ saveState }: { saveState: SaveState }) {
         <div className="desk">
           <span className="desk-number">01</span>
           <div><strong>Front desk</strong><small>Counter 01</small></div>
-          <button className="desk-exit icon-button" type="button" disabled aria-label="Sign out unavailable" title="Sign out unavailable"><Artwork name="exit" /></button>
+          <button className="desk-exit icon-button" type="button" disabled={!onSignOut} onClick={onSignOut} aria-label="Sign out" title="Sign out"><Artwork name="exit" /></button>
         </div>
       </div>
     </aside>

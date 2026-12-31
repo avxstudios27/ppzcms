@@ -1,5 +1,5 @@
 import { getActivity } from "./catalog.ts";
-import type { ActivityId, ActivitySelection, Draft, PriceOverride, TimeChoice } from "./counter-types.ts";
+import type { ActivityId, ActivitySelection, Draft, PriceOverride, Tariff, TimeChoice } from "./counter-types.ts";
 
 const rupees = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 export const MAGGI_PAISE = 5_000;
@@ -28,9 +28,12 @@ export function validMinutes(minutes: number) {
 }
 
 export function packagePrice(activityId: ActivityId, minutes: number): number | null {
+  return tariffPrice(getActivity(activityId), minutes);
+}
+
+export function tariffPrice({ short, long }: Tariff, minutes: number): number | null {
   if (!validMinutes(minutes)) return null;
 
-  const { short, long } = getActivity(activityId);
   const remainder = minutes % long.minutes;
   if (remainder !== 0 && remainder !== short.minutes) return null;
 

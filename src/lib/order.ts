@@ -1,12 +1,13 @@
 import { getActivity, getMachine } from "./catalog.ts";
-import { getBill, normalizePhone, sessionPrice, validAmount } from "./pricing.ts";
+import { getBill, normalizePhone, packagePrice, sessionPrice, validAmount } from "./pricing.ts";
 import type { Draft, Order, Session } from "./counter-types.ts";
 
 export class CounterError extends Error {}
 
-export function occupiedMachines(orders: Order[], at: number) {
+export function occupiedMachines(orders: Order[], _at?: number) {
+  void _at;
   return new Set(orders.flatMap(({ sessions }) =>
-    sessions.filter(({ endsAt }) => endsAt > at).map(({ machineId }) => machineId),
+    sessions.filter(({ endedAt }) => endedAt == null).map(({ machineId }) => machineId),
   ));
 }
 
@@ -61,6 +62,14 @@ export function createOrder(draft: Draft, existing: Order[], startedAt: number):
         orderId: draft.id,
         machineId,
         startsAt: startedAt,
+        endedAt: null,
+        createdAt: startedAt,
+        updatedAt: startedAt,
+        originalPaise: paise,
+        originalMinutes: time.minutes,
+        originalCalculatedPaise: packagePrice(selection.activityId, time.minutes),
+        calculatedPaise: packagePrice(selection.activityId, time.minutes),
+        tariff: { short: getActivity(selection.activityId).short, long: getActivity(selection.activityId).long },
         endsAt: startedAt + time.minutes * 60_000,
         time,
         paise,
@@ -70,6 +79,7 @@ export function createOrder(draft: Draft, existing: Order[], startedAt: number):
 
   return {
     id: draft.id,
+    version: 0,
     number: draft.number,
     draft: { ...draft, customerName: draft.customerName.trim() || "Walk-in", phone },
     calculatedPaise: bill.calculated,
@@ -77,6 +87,6 @@ export function createOrder(draft: Draft, existing: Order[], startedAt: number):
     balancePaise: bill.due,
     startedAt,
     sessions,
-    payments: draft.payments,
+    payments: draft.payments.map((payment) => ({ ...payment, receivedAt: startedAt })),
   };
 }

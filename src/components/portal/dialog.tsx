@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Artwork } from "./artwork";
 
-export function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+export function Dialog({ title, children, onClose, className = "", orderId }: { title: string; children: ReactNode; onClose: () => void; className?: string; orderId?: string }) {
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -22,8 +22,9 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
   return (
     <dialog
       ref={dialog}
-      className="portal-dialog"
+      className={`portal-dialog ${className}`}
       aria-labelledby={heading}
+      data-order-id={orderId}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

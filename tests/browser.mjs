@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { chromium } from "playwright";
+import { runFloorBrowser, runProtectedExport } from "./floor-browser.mjs";
 
 const results = "test-results";
 const exportPath = resolve("out");
@@ -312,7 +313,7 @@ async function runVisualAndGroupWorkflow(browser, base) {
 async function runBlankWorkflow(browser, base) {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.goto(base);
+  await page.goto(`${base}/new-entry/`);
   await saved(page);
   assert.equal(await page.getByLabel("Customer name").inputValue(), "");
   assert.equal(await page.getByLabel("Phone · optional").inputValue(), "");
@@ -342,7 +343,7 @@ async function runBlankWorkflow(browser, base) {
   assert.equal(order.sessions[0].endsAt - order.startedAt, 75 * 60_000);
   assert.equal(order.payments.length, 1);
   await context.close();
-  console.log("Passed blank root route, custom Walk-in, fully paid label and singular timed session.");
+  console.log("Passed blank New entry route, custom Walk-in, fully paid label and singular timed session.");
 }
 
 await mkdir(results, { recursive: true });
@@ -352,8 +353,13 @@ const base = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
   browser = await chromium.launch({ channel: process.env.PPZ_BROWSER_CHANNEL ?? (process.platform === "darwin" ? "chrome" : undefined) });
-  await runVisualAndGroupWorkflow(browser, base);
-  await runBlankWorkflow(browser, base);
+  if (process.env.PPZ_CHECK_AUTH === "1") await runProtectedExport(browser, base);
+  else if (process.env.PPZ_FLOOR_ONLY === "1") await runFloorBrowser(browser, base);
+  else {
+    await runVisualAndGroupWorkflow(browser, base);
+    await runBlankWorkflow(browser, base);
+    await runFloorBrowser(browser, base);
+  }
 } finally {
   await browser?.close();
   server.close();

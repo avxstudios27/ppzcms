@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/portal/dialog";
-import { PortalShell } from "@/components/portal/portal-shell";
-import { browserCounter } from "@/lib/browser-counter";
+import { usePortalCounter } from "@/components/portal/portal-context";
+import { occupiedMachines } from "@/lib/order";
 import { createSelection, getActivity, machines } from "@/lib/catalog";
 import type { ActivityId, ActivitySelection, Draft, RecordedPayment, TimeChoice } from "@/lib/counter-types";
 import { agreePrice, getBill, money, normalizePhone, validAmount } from "@/lib/pricing";
@@ -11,7 +11,7 @@ import { BillPanel } from "./bill-panel";
 import { CustomSession } from "./custom-session";
 import { EntryForm } from "./entry-form";
 import { ControllersDialog, ExtrasDialog, PaymentDialog } from "./extra-dialogs";
-import { useCounter } from "./use-counter";
+
 
 type OpenDialog =
   | { kind: "custom" | "extras" }
@@ -20,7 +20,7 @@ type OpenDialog =
   | { kind: "override"; candidate: Draft };
 
 export function NewEntry() {
-  const counter = useCounter();
+  const counter = usePortalCounter();
   const confirmation = useRef<HTMLHeadingElement>(null);
   const confirmed = Boolean(counter.confirmation);
 
@@ -29,11 +29,14 @@ export function NewEntry() {
   }, [confirmed]);
 
   return (
-    <PortalShell saveState={counter.saveState} orders={counter.orders}>
+    <>
       <div className="page-heading">
         <h1>New entry</h1>
-        {counter.draft && <strong>Order #{counter.draft.number}</strong>}
+        {counter.draft && <strong>{counter.demo || counter.confirmation ? `Order #${counter.draft.number}` : "New order"}</strong>}
       </div>
+      {!counter.demo && counter.connection !== "connected" && (
+        <p className="error-banner" role="status">{counter.connection === "offline" ? "Offline" : counter.connection === "save failed" ? "Save failed" : "Reconnecting"} · Draft edits stay on this counter.</p>
+      )}
       {counter.error && (
         <div className="error-banner" role="alert">
           {counter.error}
@@ -52,19 +55,18 @@ export function NewEntry() {
       ) : counter.draft ? <NewEntryEditor key={counter.draft.id} counter={counter} draft={counter.draft} /> : (
         <p role="status" className="muted">{counter.saveState === "loading" ? "Opening local counter…" : "The local counter could not be opened."}</p>
       )}
-    </PortalShell>
+    </>
   );
 }
 
-function NewEntryEditor({ counter, draft }: { counter: ReturnType<typeof useCounter>; draft: Draft }) {
-  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+function NewEntryEditor({ counter, draft }: { counter: ReturnType<typeof usePortalCounter>; draft: Draft }) {
+  const [dialog, setDialog] = useState<OpenDialog | null>(counter.openFood ? { kind: "extras" } : null);
   const [priceEditing, setPriceEditing] = useState(false);
   const [phoneChecked, setPhoneChecked] = useState(false);
   const [editError, setEditError] = useState("");
-  const [now, setNow] = useState(() => Date.now());
   const selection = draft.selections.find(({ id }) => id === draft.activeSelectionId) ?? draft.selections[0];
   const activity = getActivity(selection.activityId);
-  const occupied = browserCounter.getOccupiedMachines(counter.orders, now);
+  const occupied = occupiedMachines(counter.orders);
   const unavailable = new Set([
     ...occupied,
     ...draft.selections.filter(({ id }) => id !== selection.id).flatMap(({ machines }) => machines.map(({ machineId }) => machineId)),
@@ -73,12 +75,8 @@ function NewEntryEditor({ counter, draft }: { counter: ReturnType<typeof useCoun
   const phoneError = phoneChecked && normalizePhone(draft.phone) === null ? "Enter a valid 10-digit Indian mobile number." : "";
   const bill = getBill(draft);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   function closeDialog() {
+    counter.setOpenFood(false);
     setDialog(null);
   }
 
