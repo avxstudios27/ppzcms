@@ -4,7 +4,7 @@ The front-desk portal opens directly to New entry at `/new-entry/` and `/`.
 
 ## Run locally
 
-Use Node.js 22.18 or newer.
+Use Node.js 22.19 or newer.
 
 ```sh
 npm ci
@@ -41,4 +41,13 @@ Drafts, orders, session timestamps, and Cash and UPI records are local to the br
 
 Pricing is calculated in integer paise in `src/lib/pricing.ts`. The local IndexedDB adapter implements `CounterRepository`. The order, session records, and payment records commit in one transaction, with an availability check immediately before the write. An order containing only food or coins can be saved with zero sessions. Extra controller charges are explicitly entered as totals and the quoted rates appear for reference.
 
-The production build creates the Cloudflare Pages-compatible static export in `out/`.
+## Cloudflare Workers Static Assets
+
+The `ppzcms` Worker serves the Next.js static export from `out/`. With the repository root as the Workers Builds root directory, use `npm run build` as the build command and `npx wrangler deploy --config wrangler.jsonc` as the deploy command.
+
+Validate the export locally before a release:
+
+```sh
+npm run build
+npx wrangler deploy --dry-run
+```
