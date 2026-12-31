@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+
+const fixtureOrigin = "http://127.0.0.1:54555";
+const user = {
+  id: "6659a7a0-18c9-4f5e-b04f-ffc84ffc3c94", aud: "authenticated",
+  role: "authenticated", email: "operator@example.test", app_metadata: {}, user_metadata: {},
+};
+
+export async function runConnectionBrowser(browser, base) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const browserErrors = [];
+  const expires = Math.floor(Date.now() / 1000) + 1800;
+  const tokenPart = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  // The SDK only sees this session through intercepted fixture endpoints.
+  const session = {
+    access_token: `${tokenPart({ alg: "HS256", typ: "JWT" })}.${tokenPart({ sub: user.id, exp: expires, role: user.role })}.fixture`,
+    expires_in: 1800, refresh_token: "fixture-refresh", token_type: "bearer", user,
+  };
+  let dropped = 0;
+  let writes = 0;
+  let databaseReady = true;
+  let orders = [];
+
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:54555\//, (socket) => {
+    dropped++;
+    socket.close({ code: 1001, reason: "Fixture live connection closed" });
+  });
+  await context.route(`${fixtureOrigin}/**`, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const headers = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "*",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+    };
+    const respond = (json, status = 200) => route.fulfill({ headers, status, json });
+    if (request.method() === "OPTIONS") return route.fulfill({ headers, status: 204 });
+    if (path === "/auth/v1/token") return respond(session);
+    if (path === "/auth/v1/user") return respond(user);
+    if (path.endsWith("/ppz_is_staff")) return respond(true);
+    if (path.endsWith("/ppz_snapshot")) {
+      return databaseReady
+        ? respond({ serverNow: new Date().toISOString(), orders })
+        : respond({ message: "Fixture database unavailable" }, 503);
+    }
+    if (path.endsWith("/ppz_start")) {
+      writes++;
+      const { p_draft: draft } = request.postDataJSON();
+      assert.equal(draft.customerName, "Counter connection fixture");
+      assert.equal(draft.selections[0].machines[0].machineId, "ps5-01");
+      const order = {
+        id: draft.id, number: 1001, version: 0, calculated_paise: 7000, final_paise: 7000,
+        balance_paise: 7000, adjustment_paise: 0, has_override: false, customer: { name: draft.customerName, phone: "" },
+        created_at: new Date().toISOString(), items: [], payments: [],
+        sessions: [{
+          id: "4ce45ffe-32f7-40b9-ae17-d5da8d850131", machine_id: "ps5-01", selection_id: draft.selections[0].id,
+          minutes: 30, starts_at: new Date().toISOString(), scheduled_end_at: new Date(Date.now() + 1800_000).toISOString(),
+          ended_at: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+          original_paise: 7000, original_minutes: 30, original_calculated_paise: 7000, calculated_paise: 7000,
+          price_paise: 7000, manual_reason: null, short_minutes: 30, short_paise: 7000, long_minutes: 60, long_paise: 12000,
+        }],
+      };
+      orders = [order];
+      return respond(order);
+    }
+    return respond({ message: "Unexpected fixture request" }, 404);
+  });
+
+  await page.goto(`${base}/new-entry/`);
+  await page.getByLabel("Email", { exact: true }).fill(user.email);
+  await page.getByLabel("Password").fill("fixture-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const delayed = page.getByText("Live updates delayed. This counter refreshes every 5 seconds.");
+  await delayed.waitFor();
+  assert.ok(dropped > 0);
+  await page.getByLabel("Customer name").fill("Counter connection fixture");
+  await page.getByRole("button", { name: "PS5 · 01", exact: true }).click();
+  await page.getByRole("button", { name: "30 min", exact: true }).click();
+
+  databaseReady = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByText("Reconnecting · Draft edits stay on this counter.").waitFor();
+  await page.getByRole("button", { name: "Start 1 session" }).click();
+  await page.getByText("Supabase is unavailable. Your draft is still on this counter. Retry once connected.").waitFor();
+  assert.equal(await page.getByLabel("Customer name").inputValue(), "Counter connection fixture");
+  assert.equal(writes, 0);
+
+  databaseReady = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await delayed.waitFor();
+  await page.getByRole("button", { name: "Start 1 session" }).click();
+  await page.getByRole("heading", { name: "Order #1001 saved" }).waitFor();
+  assert.equal(writes, 1);
+  assert.deepEqual(browserErrors, []);
+  await context.close();
+  console.log("Passed Realtime failure fallback, database-offline draft protection, and successful retry over authenticated HTTPS.");
+}

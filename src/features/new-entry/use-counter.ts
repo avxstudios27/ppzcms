@@ -8,7 +8,10 @@ import { setServerClock } from "@/lib/floor-clock";
 import type { CounterRepository, CounterSnapshot, Draft, FloorCommand, Order } from "@/lib/counter-types";
 
 export type SaveState = "loading" | "saving" | "saved" | "error";
-export type Connection = "connected" | "reconnecting" | "offline" | "save failed";
+export type Connection = "connected" | "polling" | "reconnecting" | "offline" | "save failed";
+
+const BACKUP_REFRESH_MS = 5_000;
+const REALTIME_RECONCILE_MS = 60_000;
 
 function displayError(error: unknown, fallback: string) {
   return error instanceof CounterError ? error.message : fallback;
@@ -48,19 +51,32 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
   const pending = useRef(0);
   const submitting = useRef(false);
   const refresh = useRef<() => void>(() => {});
-  const connected = useRef(demo);
+  const realtimeReady = useRef(demo);
+  const serverReady = useRef(demo);
 
   useEffect(() => {
     let active = true;
+    let loaded = false;
     let requested = false;
     let controller: number | undefined;
     let syncing = false;
     let checks: number | undefined;
-    const updateConnection = () => {
-      setConnection(demo || navigator.onLine ? "reconnecting" : "offline");
-    };
+    let refreshedAt = 0;
+    realtimeReady.current = demo;
+    serverReady.current = demo;
+
+    function publishConnection() {
+      if (demo) setConnection("connected");
+      else if (!navigator.onLine) setConnection("offline");
+      else if (!serverReady.current) setConnection("reconnecting");
+      else setConnection(realtimeReady.current ? "connected" : "polling");
+    }
 
     function schedule() {
+      if (!loaded) {
+        requested = true;
+        return;
+      }
       if (controller !== undefined) return;
       controller = window.setTimeout(() => {
         controller = undefined;
@@ -79,10 +95,15 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
         const floor = await repository.refresh();
         if (!active) return;
         if (demo) setServerClock();
+        refreshedAt = Date.now();
+        serverReady.current = true;
         setOrders(floor.orders);
-        if (demo || (connected.current && navigator.onLine)) setConnection("connected");
+        publishConnection();
       } catch {
-        if (active) updateConnection();
+        if (active) {
+          serverReady.current = false;
+          publishConnection();
+        }
       } finally {
         syncing = false;
         if (requested && active) {
@@ -96,43 +117,62 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
     function wake() {
       if (!document.hidden) schedule();
     }
-    const stop = repository.watch(schedule, (available) => {
-      if (!active) return;
-      connected.current = available;
-      if (available) schedule();
-      else updateConnection();
-    });
+    function disconnect() {
+      serverReady.current = false;
+      publishConnection();
+    }
+
+    let stop: (() => void) | undefined;
+    try {
+      stop = repository.watch(schedule, (available) => {
+        if (!active) return;
+        realtimeReady.current = available;
+        if (!available) publishConnection();
+        schedule();
+      });
+    } catch {
+      // The authenticated snapshot can still keep the counter operational.
+    }
 
     repository.load().then((state) => {
       if (!active) return;
       revision.current = state.revision;
+      loaded = true;
+      refreshedAt = Date.now();
+      serverReady.current = true;
       setSnapshot(state);
       setDraft(state.draft);
       setOrders(state.orders);
       setSaveState("saved");
-      if (!demo) schedule();
+      publishConnection();
+      if (requested) {
+        requested = false;
+        schedule();
+      }
     }).catch((cause: unknown) => {
       if (!active) return;
       setSaveState("error");
       setError(displayError(cause, "The counter could not open. Check the connection and try again."));
-      if (!demo) updateConnection();
+      if (!demo) publishConnection();
     });
 
     if (!demo) {
       window.addEventListener("online", schedule);
-      window.addEventListener("offline", updateConnection);
-      // Reconcile in case a realtime event was missed while the tab was suspended.
-      checks = window.setInterval(wake, 60_000);
+      window.addEventListener("offline", disconnect);
+      checks = window.setInterval(() => {
+        if (!document.hidden && loaded && (!realtimeReady.current || !serverReady.current
+          || Date.now() - refreshedAt >= REALTIME_RECONCILE_MS)) schedule();
+      }, BACKUP_REFRESH_MS);
     }
     window.addEventListener("focus", wake);
     document.addEventListener("visibilitychange", wake);
     return () => {
       active = false;
-      stop();
+      stop?.();
       window.clearTimeout(controller);
       window.clearInterval(checks);
       window.removeEventListener("online", schedule);
-      window.removeEventListener("offline", updateConnection);
+      window.removeEventListener("offline", disconnect);
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
     };
@@ -189,8 +229,8 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
   }
 
   function assertWritable() {
-    if (!demo && (!navigator.onLine || !connected.current || connection === "offline" || connection === "reconnecting")) {
-      throw new CounterError("The counter is offline or reconnecting. Your entry is still available. Retry once connected.");
+    if (!demo && (!navigator.onLine || !serverReady.current)) {
+      throw new CounterError("Supabase is unavailable. Your draft is still on this counter. Retry once connected.");
     }
   }
 
@@ -199,7 +239,7 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
     try {
       const order = await repository.mutate(command);
       setOrders((current) => [...current.filter(({ id }) => id !== order.id), order].sort((a, b) => a.number - b.number));
-      if (!demo) setConnection("connected");
+      if (!demo) setConnection(realtimeReady.current ? "connected" : "polling");
       return order;
     } catch (cause) {
       if (!demo) setConnection(navigator.onLine ? "save failed" : "offline");

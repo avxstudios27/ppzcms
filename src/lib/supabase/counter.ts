@@ -81,8 +81,9 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
   let orders: Order[] = [];
   let sequence = 0;
 
-  async function rpc<T>(name: string, args?: Record<string, unknown>) {
-    const { data, error } = await client.rpc(name, args);
+  async function rpc<T>(name: string, args?: Record<string, unknown>, signal?: AbortSignal) {
+    const request = client.rpc(name, args);
+    const { data, error } = await (signal ? request.abortSignal(signal) : request);
     if (error || data == null) {
       const message = error?.code && ["P0001", "40001", "23505", "42501"].includes(error.code)
         ? error.message
@@ -95,7 +96,7 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
   async function refresh() {
     const request = ++sequence;
     const sentAt = Date.now();
-    const snapshot = await rpc<{ serverNow: string; orders: OrderRow[] }>("ppz_snapshot");
+    const snapshot = await rpc<{ serverNow: string; orders: OrderRow[] }>("ppz_snapshot", undefined, AbortSignal.timeout(10_000));
     if (request === sequence) {
       orders = snapshot.orders.map(mapOrder);
       setServerClock(Date.parse(snapshot.serverNow), sentAt);
@@ -133,7 +134,12 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
     watch(onChange, onConnection) {
       const channel = client.channel(`ppz-counter-${crypto.randomUUID()}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "ppz_orders" }, onChange)
-        .subscribe((state) => onConnection(state === "SUBSCRIBED"));
+        .on("system", {}, ({ extension, status }) => {
+          if (extension === "postgres_changes") onConnection(status === "ok");
+        })
+        .subscribe((state) => {
+          if (state !== "SUBSCRIBED") onConnection(false);
+        });
       return () => { void client.removeChannel(channel); };
     },
     getOccupiedMachines: occupiedMachines,

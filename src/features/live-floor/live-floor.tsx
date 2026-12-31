@@ -101,8 +101,8 @@ export function LiveFloor() {
               {legend.map(({ id, label }) => <li className={id} key={id}><i aria-hidden="true" />{counts[id]} {label}</li>)}
             </ul>
             <div className="floor-connection" role="status">
-              <span className={`connection-dot ${connection === "connected" ? "connected" : ""}`} />
-              {counter.demo ? "Local demo" : connection === "connected" ? "Connected" : connection === "offline" ? "Offline" : connection === "save failed" ? "Save failed" : "Reconnecting"}
+              <span className={`connection-dot ${connection === "connected" || connection === "polling" ? connection : ""}`} />
+              {counter.demo ? "Local demo" : connection === "connected" ? "Connected" : connection === "polling" ? "Live updates delayed" : connection === "offline" ? "Offline" : connection === "save failed" ? "Save failed" : "Reconnecting"}
             </div>
           </div>}
         </div>

@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { chromium } from "playwright";
 import { runFloorBrowser, runProtectedExport } from "./floor-browser.mjs";
+import { runConnectionBrowser } from "./connection-browser.mjs";
 
 const results = "test-results";
 const exportPath = resolve("out");
@@ -353,7 +354,8 @@ const base = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
   browser = await chromium.launch({ channel: process.env.PPZ_BROWSER_CHANNEL ?? (process.platform === "darwin" ? "chrome" : undefined) });
-  if (process.env.PPZ_CHECK_AUTH === "1") await runProtectedExport(browser, base);
+  if (process.env.PPZ_CHECK_CONNECTION === "1") await runConnectionBrowser(browser, base);
+  else if (process.env.PPZ_CHECK_AUTH === "1") await runProtectedExport(browser, base);
   else if (process.env.PPZ_FLOOR_ONLY === "1") await runFloorBrowser(browser, base);
   else {
     await runVisualAndGroupWorkflow(browser, base);

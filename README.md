@@ -49,6 +49,8 @@ PPZ_CHECK_AUTH=1 npm run test:browser
 npx wrangler deploy --dry-run
 ```
 
+If the Realtime channel drops while authenticated Supabase requests still work, the counter refreshes every five seconds in the active tab and keeps order writes on the database. If Supabase requests fail, staff can continue editing the local draft while order writes pause.
+
 The browser suite serves `out/` on loopback. It uses installed Chrome on macOS and Playwright Chromium on other platforms. Install Chromium with `npx playwright install chromium` if needed. Each test profile is isolated. New entry’s existing screenshots and the nine requested Live Floor captures and a split Checkout capture are written to `test-results/`. The Live Floor fixtures advance the JavaScript clock and exercise refresh, warning, expiry, and wake without waiting in real time. Run only those fixtures with `PPZ_FLOOR_ONLY=1 npm run test:browser` after a demo build.
 
 To run the database checks against an isolated, in-memory PostgreSQL instance, install PGlite outside this repository and point the test runner at its module:
