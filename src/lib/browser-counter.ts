@@ -1,0 +1,129 @@
+import { createDraft } from "./catalog.ts";
+import { CounterError, createOrder, occupiedMachines } from "./order.ts";
+import type { CounterRepository, CounterSnapshot, Draft } from "./counter-types.ts";
+
+const databaseName = "powerplay-zone-counter";
+const storeName = "counter";
+const stateKey = "state";
+export const counterUpdates = "powerplay-zone-counter-updates";
+
+let database: Promise<IDBDatabase> | undefined;
+
+function openDatabase() {
+  if (database) return database;
+
+  database = new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(databaseName, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(storeName);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        database = undefined;
+      };
+      resolve(db);
+    };
+    request.onerror = () => reject(request.error);
+  }).catch((error: unknown) => {
+    database = undefined;
+    throw error;
+  });
+
+  return database;
+}
+
+function initialState(): CounterSnapshot {
+  return {
+    version: 1,
+    revision: 0,
+    nextNumber: 1002,
+    draft: createDraft(1001),
+    orders: [],
+    confirmationId: null,
+  };
+}
+
+async function transact(update: (state: CounterSnapshot) => CounterSnapshot): Promise<CounterSnapshot> {
+  const db = await openDatabase();
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(storeName, "readwrite");
+    const store = transaction.objectStore(storeName);
+    const read = store.get(stateKey);
+    let written = false;
+    let result: CounterSnapshot;
+    let failure: unknown;
+
+    read.onsuccess = () => {
+      try {
+        const stored = read.result as CounterSnapshot | undefined;
+        if (stored && stored.version !== 1) {
+          throw new CounterError("This counter’s saved data requires a compatible app version.");
+        }
+        const previous = stored ?? initialState();
+        result = update(previous);
+        if (!stored || result !== previous) {
+          store.put(result, stateKey);
+          written = true;
+        }
+      } catch (error) {
+        failure = error;
+        transaction.abort();
+      }
+    };
+
+    transaction.onabort = () => reject(failure ?? transaction.error);
+    transaction.oncomplete = () => {
+      resolve(result);
+      if (written && typeof BroadcastChannel === "function") {
+        try {
+          const channel = new BroadcastChannel(counterUpdates);
+          channel.postMessage(result.revision);
+          channel.close();
+        } catch {
+          // Other tabs still recheck the committed state before writing.
+        }
+      }
+    };
+  });
+}
+
+function assertCurrent(state: CounterSnapshot, draft: Draft, revision: number) {
+  if (state.confirmationId || state.draft.id !== draft.id || state.revision !== revision) {
+    throw new CounterError("The counter changed in another tab. Reload to review its saved entry.");
+  }
+}
+
+export const browserCounter: CounterRepository = {
+  load: () => transact((state) => state),
+  saveDraft: (draft, revision) => transact((state) => {
+    assertCurrent(state, draft, revision);
+    return { ...state, draft, revision: state.revision + 1 };
+  }),
+  start: (draft, revision) => transact((state) => {
+    const existing = state.orders.find(({ id }) => id === draft.id);
+    if (existing && state.confirmationId === existing.id) return state;
+    assertCurrent(state, draft, revision);
+
+    const order = createOrder(draft, state.orders, Date.now());
+    return {
+      ...state,
+      draft,
+      revision: state.revision + 1,
+      confirmationId: order.id,
+      orders: [...state.orders, order],
+    };
+  }),
+  newEntry: (confirmationId) => transact((state) => {
+    if (state.confirmationId !== confirmationId) return state;
+
+    return {
+      ...state,
+      draft: createDraft(state.nextNumber),
+      nextNumber: state.nextNumber + 1,
+      confirmationId: null,
+      revision: state.revision + 1,
+    };
+  }),
+  getOccupiedMachines: occupiedMachines,
+};
