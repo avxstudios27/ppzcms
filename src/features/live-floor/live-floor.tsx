@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Artwork } from "@/components/portal/artwork";
 import { Dialog } from "@/components/portal/dialog";
@@ -238,7 +240,7 @@ function RecentPayments({ orders, onBill }: { orders: Order[]; onBill: (id: stri
     <section className="panel floor-payments" aria-labelledby="recent-payments">
       <div className="floor-section-heading">
         <h2 id="recent-payments">Recent payments</h2>
-        <button className="text-button" type="button" disabled>Open daily register</button>
+        <Link className="text-button" href="/daily-register/">Open daily register</Link>
       </div>
       {recent.length === 0 ? <p className="muted floor-empty">No payments have been recorded yet.</p> : (
         <div className="payment-table-scroll" tabIndex={0} role="region" aria-label="Recent payment records">

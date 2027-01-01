@@ -195,7 +195,63 @@ try {
   assert.equal(attached.balance_paise, 70_000);
   assert.ok(attached.sessions.every(({ ended_at }) => ended_at));
 
-  console.log("Passed PostgreSQL migrations, RLS and grants, authorized staff writes, atomic start, active-machine exclusion, historical food costs, audited corrections, atomic game switching, checkout, refunds, Quick Sale, order versions, and payment idempotency.");
+  async function register(pDay, exporting = false) {
+    const { rows: [row] } = await db.query("select public.ppz_register_day($1::date, $2) as result", [pDay, exporting]);
+    return row.result;
+  }
+  async function registerBill(id) {
+    const { rows: [row] } = await db.query("select public.ppz_register_bill($1::uuid) as result", [id]);
+    return row.result;
+  }
+  const opening = "2025-12-31T18:29:59Z";
+  const settlement = "2025-12-31T18:30:00Z";
+  const deposit = { id: randomUUID(), method: "UPI", paise: 20_000 };
+  const historicalDraft = draft(["ps5-01", "ps5-02", "ps5-03"]);
+  historicalDraft.extras.maggi = 2;
+  historicalDraft.phone = "9876543210";
+  historicalDraft.payments = [deposit];
+  const archive = await rpc("ppz_start", historicalDraft);
+  assert.equal(archive.final_paise, 82_000);
+  const receipt = { id: randomUUID(), method: "Cash", paise: 62_000 };
+  const pay = command(archive, { kind: "payment", payment: receipt });
+  await role("authenticated", first);
+  const settled = await rpc("ppz_apply", pay);
+  assert.equal(settled.balance_paise, 0);
+  assert.equal(settled.sessions.filter(({ ended_at }) => ended_at === null).length, 3);
+  assert.equal((await rpc("ppz_apply", pay)).payments.length, 2);
+  await role("authenticated", second);
+  await assert.rejects(rpc("ppz_apply", command(archive, { kind: "payment", payment: { ...receipt, id: randomUUID() } })), /bill changed/);
+  await db.exec("reset role; set timezone = 'America/Los_Angeles'");
+  await db.query("update public.ppz_orders set created_at = $1 where id = $2", [opening, archive.id]);
+  await db.query("update public.ppz_payments set received_at = $1 where id = $2", [opening, deposit.id]);
+  await db.query("update public.ppz_payments set received_at = $1 where id = $2", [settlement, receipt.id]);
+
+  await role("authenticated", second);
+  const priorDay = await register("2025-12-31");
+  assert.equal(priorDay.canExport, false);
+  assert.equal(priorDay.orders.length, 1);
+  assert.equal(priorDay.orders[0].id, archive.id);
+  assert.equal(priorDay.orders[0].customer.phone, historicalDraft.phone);
+  assert.equal(priorDay.orders[0].payments.length, 2);
+  assert.equal(priorDay.earlierReceipts.length, 0);
+  const laterDay = await register("2026-01-01");
+  assert.deepEqual(laterDay.orders, []);
+  assert.equal(laterDay.earlierReceipts.length, 1);
+  assert.deepEqual([laterDay.earlierReceipts[0].orderId, laterDay.earlierReceipts[0].method, laterDay.earlierReceipts[0].paise], [archive.id, "Cash", 62_000]);
+  assert.equal((await registerBill(archive.id)).balance_paise, 0);
+  await assert.rejects(register("2026-01-01", true), /Owner access/);
+  await assert.rejects(register("2999-01-01"), /past date/);
+  await role("authenticated", first);
+  const exported = await register("2025-12-31", true);
+  assert.equal(exported.canExport, true);
+  assert.equal(exported.orders[0].customer.phone, undefined);
+  await role("authenticated", outsider);
+  await assert.rejects(register("2025-12-31"), /Staff access/);
+  await assert.rejects(registerBill(archive.id), /Staff access/);
+  await role("anon");
+  await assert.rejects(register("2025-12-31"), /permission denied/);
+
+  console.log("Passed PostgreSQL migrations, RLS and grants, authorized staff writes, atomic start, active-machine exclusion, historical food costs, audited corrections, atomic game switching, checkout, refunds, Quick Sale, payment idempotency, IST register boundaries, day-of-collection attribution, and owner-only export.");
 } finally {
   await db.close();
 }

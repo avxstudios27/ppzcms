@@ -23,6 +23,14 @@ export async function runConnectionBrowser(browser, base) {
   let waitingForConfirmation = false;
   let databaseReady = true;
   let orders = [];
+  let registerReady = false;
+  let collectWrites = 0;
+  let allowPaymentLookup = true;
+  let resolveOldDay;
+  const oldDayWait = new Promise((resolve) => { resolveOldDay = resolve; });
+  let oldDayRequested;
+  const oldDayObserved = new Promise((resolve) => { oldDayRequested = resolve; });
+  const ist = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
 
   page.on("pageerror", (error) => browserErrors.push(error.message));
   await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:54555\//, (socket) => {
@@ -80,6 +88,36 @@ export async function runConnectionBrowser(browser, base) {
       orders = [order];
       return respond(order);
     }
+    if (path.endsWith("/ppz_register_day")) {
+      const { p_day: day, p_export: exporting } = request.postDataJSON();
+      if (exporting) return respond({ message: "Owner access is required.", code: "42501" }, 403);
+      if (!registerReady) return respond({ message: "Fixture register unavailable" }, 503);
+      const chosen = orders.filter((order) => ist.format(new Date(order.created_at)) === day);
+      if (!chosen.length) {
+        oldDayRequested();
+        await oldDayWait;
+      }
+      await respond({ orders: chosen, earlierReceipts: [], canExport: false }).catch(() => {});
+      return;
+    }
+    if (path.endsWith("/ppz_register_bill")) {
+      const { p_order: id } = request.postDataJSON();
+      return allowPaymentLookup ? respond(orders.find((order) => order.id === id)) : respond({ message: "Fixture receipt lookup unavailable" }, 503);
+    }
+    if (path.endsWith("/ppz_apply")) {
+      collectWrites++;
+      const { p_command: command } = request.postDataJSON();
+      const order = orders.find((order) => order.id === command.orderId);
+      assert.equal(command.action.kind, "payment");
+      assert.equal(command.action.payment.paise, 5000);
+      const payment = command.action.payment;
+      if (!order.payments.some(({ id }) => id === payment.id)) {
+        order.payments.push({ id: payment.id, method: payment.method, paise: payment.paise, received_at: new Date().toISOString() });
+        order.balance_paise -= payment.paise;
+        order.version++;
+      }
+      return respond({ message: "Fixture response lost after saving" }, 503);
+    }
     return respond({ message: "Unexpected fixture request" }, 404);
   });
 
@@ -113,7 +151,35 @@ export async function runConnectionBrowser(browser, base) {
   await page.getByText("Connected", { exact: true }).waitFor();
   assert.equal(waitingForConfirmation, true);
   await page.getByRole("article", { name: "PS5 · 01" }).getByText("Playing", { exact: true }).waitFor();
+  const button = (root, name) => root.getByRole("button", { name, exact: true });
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Daily register" }).click();
+  await page.getByRole("alert").getByText("Couldn’t load this day", { exact: true }).waitFor();
+  assert.equal(await page.locator(".register-summary").count(), 0);
+  registerReady = true;
+  await button(page, "Retry").click();
+  await page.locator(".register-table").getByText("Unpaid", { exact: true }).waitFor();
+  assert.equal(await button(page, "Export CSV").count(), 0);
+  await button(page, "Previous day").click();
+  await oldDayObserved;
+  await button(page, "Today").click();
+  await button(page, "#1001").waitFor();
+  resolveOldDay();
+  await button(page, "#1001").click();
+  const drawer = page.getByRole("dialog", { name: "Bill #1001" });
+  await button(drawer, "Add payment").click();
+  await drawer.getByLabel("Amount received (₹)").fill("50");
+  allowPaymentLookup = false;
+  await button(drawer, "Confirm ₹50 received").click();
+  await drawer.getByText("A payment response is pending.", { exact: true }).waitFor();
+  allowPaymentLookup = true;
+  await button(drawer, "Verify payment").click();
+  await drawer.getByText("₹50 received.", { exact: true }).waitFor();
+  assert.equal(collectWrites, 1);
+  assert.equal(orders[0].payments.length, 1);
+  await button(drawer, "Close drawer").click();
+  await page.locator(".register-table").getByText("₹20 left", { exact: true }).waitFor();
+
   assert.deepEqual(browserErrors, []);
   await context.close();
-  console.log("Passed Realtime failure fallback, database-offline draft protection, and successful retry over authenticated REST, and confirmed Realtime reconnection.");
+  console.log("Passed Realtime failure fallback, database-offline draft protection, and successful retry over authenticated REST, confirmed Realtime reconnection, and register failure, stale-query, staff export, and uncertain-payment handling.");
 }

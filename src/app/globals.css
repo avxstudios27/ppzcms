@@ -255,7 +255,7 @@ body:has(.portal-dialog[open]) { overflow: hidden; }
   .sidebar-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   .nav-item { min-height: 38px; font-size: 12px; padding-inline: 5px; gap: 5px; }
   .nav-item .artwork { scale: .82; }
-  .owner-nav { margin: 0; }
+  .owner-nav { grid-column: 1 / -1; margin-top: 4px; border-top: 1px solid #293044; border-radius: 0; }
   .owner-nav::before { display: none; }
   .sidebar-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 4px 0; padding-top: 7px; gap: 4px 12px; }
   .save-state { margin: 0; font-size: 12px; }

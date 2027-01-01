@@ -1,6 +1,7 @@
 import { createDraft } from "./catalog.ts";
 import { CounterError, createOrder, occupiedMachines } from "./order.ts";
 import { demoMenu } from "./food.ts";
+import { localRegisterDay } from "./register.ts";
 import { applyFloorAction } from "./floor.ts";
 import type { CounterRepository, CounterSnapshot, Draft, Order } from "./counter-types.ts";
 
@@ -102,6 +103,12 @@ export function draftCounter(key = stateKey): CounterRepository & {
 } {
   return {
   refresh: async () => ({ orders: (await transact(key, (state) => state)).orders, menu: demoMenu }),
+  readRegister: async (day) => localRegisterDay((await transact(key, (state) => state)).orders, day),
+  readBill: async (id) => {
+    const order = (await transact(key, (state) => state)).orders.find((order) => order.id === id);
+    if (!order) throw new CounterError("This bill is unavailable.");
+    return order;
+  },
   watch(onChange, onConnection) {
     onConnection(true);
     const channel = new BroadcastChannel(counterUpdates);

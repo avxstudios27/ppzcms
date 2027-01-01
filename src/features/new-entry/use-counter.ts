@@ -47,6 +47,7 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [dataRevision, setDataRevision] = useState(0);
   const revision = useRef(0);
   const queue = useRef(Promise.resolve());
   const pending = useRef(0);
@@ -99,6 +100,7 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
         refreshedAt = Date.now();
         serverReady.current = true;
         setOrders(floor.orders);
+        setDataRevision((revision) => revision + 1);
         setMenu(floor.menu ?? []);
         publishConnection();
       } catch {
@@ -145,6 +147,7 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
       setSnapshot(state);
       setDraft(state.draft);
       setOrders(state.orders);
+      setDataRevision((revision) => revision + 1);
       setMenu(state.menu ?? []);
       setSaveState("saved");
       publishConnection();
@@ -217,6 +220,7 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
       await queue.current;
       const state = await action();
       accept(state);
+      setDataRevision((revision) => revision + 1);
       setDraft(state.draft);
       setSaveState("saved");
       return true;
@@ -241,6 +245,7 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
     try {
       const order = await repository.mutate(command);
       setOrders((current) => [...current.filter(({ id }) => id !== order.id), order].sort((a, b) => a.number - b.number));
+      setDataRevision((revision) => revision + 1);
       if (!demo) setConnection(realtimeReady.current ? "connected" : "polling");
       return order;
     } catch (cause) {
@@ -254,6 +259,7 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
     try {
       const order = await repository.startSale(sale);
       setOrders((current) => [...current.filter(({ id }) => id !== order.id), order].sort((a, b) => a.number - b.number));
+      setDataRevision((revision) => revision + 1);
       if (!demo) setConnection(realtimeReady.current ? "connected" : "polling");
       return order;
     } catch (cause) {
@@ -263,6 +269,7 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
   }
 
   return {
+    readRegister: repository.readRegister, readBill: repository.readBill, dataRevision,
     draft, orders, menu, startSale, save, saveState, busy, error, demo, connection, mutate,
     confirmation: orders.find((order) => order.id === snapshot?.confirmationId),
     retry: () => {

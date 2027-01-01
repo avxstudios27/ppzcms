@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { activityIds } from "@/lib/catalog";
 import type { ArtworkMap } from "./artwork";
 
-const uiIcons = ["bell", "book", "cal", "coins", "cup", "down", "edit", "exit", "flash", "floor", "lock", "play", "plus", "search", "time", "tick", "users", "x"];
+const uiIcons = ["back", "bell", "book", "cal", "coins", "cup", "down", "edit", "exit", "export", "flash", "floor", "lock", "phone", "play", "plus", "right", "search", "time", "tick", "users", "x"];
 
 export function loadArtwork(): ArtworkMap {
   return Object.fromEntries([

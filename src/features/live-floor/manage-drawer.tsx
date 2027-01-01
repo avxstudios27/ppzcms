@@ -182,14 +182,14 @@ function SessionLine({ session, selected, onSelect }: { session: Session; select
   </div>;
 }
 
-function Charges({ order, includeSessions }: { order: Order; includeSessions: boolean }) {
+export function Charges({ order, includeSessions }: { order: Order; includeSessions: boolean }) {
   const tokens = order.draft.extras.tokens;
   return <>
     {includeSessions && order.sessions.map((session) => <Row key={session.id} label={`${machineName(session.machineId)} · ${durationLabel(session.time.minutes)}`}>{money(session.paise)}</Row>)}
     {order.draft.selections.filter(({ controllers }) => controllers.quantity > 0).map((selection) =>
       <Row key={selection.id} label={`Extra controllers × ${selection.controllers.quantity}`}>{money(selection.controllers.paise)}</Row>)}
     {includeSessions && foodLines(order).map((line) => <Row key={line.id} label={`${line.name} × ${line.quantity}`}>{money(line.unitPaise * line.quantity)}</Row>)}
-    {tokens.quantity > 0 && <Row label={`Arcade coins × ${tokens.quantity}`}>{money(tokensPrice(tokens.quantity, tokens.customPaise) ?? 0)}</Row>}
+    {tokens.quantity > 0 && <Row label={`Arcade coins × ${tokens.quantity}`}>{money(order.tokenPaise ?? tokensPrice(tokens.quantity, tokens.customPaise) ?? 0)}</Row>}
     {order.draft.override && <Row label="Agreed adjustment">{money(order.draft.override.adjustmentPaise)}</Row>}
   </>;
 }

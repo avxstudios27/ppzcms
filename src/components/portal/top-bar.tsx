@@ -1,8 +1,10 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { money } from "@/lib/pricing";
 import type { Order } from "@/lib/counter-types";
+import { usePortalCounter } from "./portal-context";
 import { Artwork } from "./artwork";
 import { useFloorClock } from "@/lib/floor-clock";
 import { NotificationBell } from "@/features/notifications/notification-ui";
@@ -16,7 +18,12 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", {
 
 export function TopBar({ orders, demo }: { orders: Order[]; demo: boolean }) {
   const input = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState("");
+  const [localQuery, setLocalQuery] = useState("");
+  const isRegister = usePathname().replace(/\/$/, "") === "/daily-register";
+  const { registerSearch, setRegisterSearch } = usePortalCounter();
+  const query = isRegister ? registerSearch.text : localQuery;
+  const setQuery = isRegister ? setRegisterSearch : setLocalQuery;
+  const searchLabel = isRegister ? "Search bills by name, phone, number or item" : "Search customer, phone or bill number";
   const [searching, setSearching] = useState(false);
   const timestamp = useFloorClock();
   const now = timestamp ? new Date(timestamp) : null;
@@ -42,7 +49,7 @@ export function TopBar({ orders, demo }: { orders: Order[]; demo: boolean }) {
   const term = query.trim().toLowerCase();
   const phoneTerm = term.replace(/[\s().-]/g, "").replace(/^\+91/, "");
   const orderTerm = term.replace(/^(order\s*)?#?\s*/, "");
-  const results = term ? orders.filter((order) =>
+  const results = !isRegister && term ? orders.filter((order) =>
     order.draft.customerName.toLowerCase().includes(term)
       || (/^\d+$/.test(orderTerm) && String(order.number).includes(orderTerm))
       || (/^\d+$/.test(phoneTerm) && order.draft.phone.includes(phoneTerm)),
@@ -54,23 +61,25 @@ export function TopBar({ orders, demo }: { orders: Order[]; demo: boolean }) {
         <Artwork name="search" size={20} />
         <input
           type="search"
-          aria-label="Search customer, phone or bill number"
-          aria-describedby={searching && term ? "local-search-results" : undefined}
+          aria-label={searchLabel}
+          aria-describedby={!isRegister && searching && term ? "local-search-results" : undefined}
           ref={input}
           value={query}
-          placeholder="Search customer, phone or bill number"
+          placeholder={isRegister ? "Search this day’s bills" : searchLabel}
           onChange={(event) => setQuery(event.target.value)}
           onFocus={() => setSearching(true)}
           onBlur={() => setSearching(false)}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.stopPropagation();
+              if (isRegister) setQuery("");
               setSearching(false);
             }
           }}
         />
+        {isRegister && query && <button className="text-button register-clear-search" type="button" onClick={() => { setQuery(""); input.current?.focus(); }}>Clear</button>}
         <kbd>/</kbd>
-        {searching && term && (
+        {!isRegister && searching && term && (
           <div id="local-search-results" className="search-results" aria-live="polite">
             <strong>{demo ? "Local orders" : "Counter orders"}</strong>
             {results.length ? (

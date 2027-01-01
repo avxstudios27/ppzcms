@@ -1,16 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import Image from "next/image";
 import type { SaveState } from "@/features/new-entry/use-counter";
-import { usePortalCounter } from "./portal-context";
 import { Artwork } from "./artwork";
 
 const navigation = [
   { label: "Live floor", icon: "floor", href: "/live-floor/" },
-  { label: "Quick sale", icon: "flash" },
-  { label: "Daily register", icon: "book" },
+  { label: "Daily register", icon: "book", href: "/daily-register/" },
   { label: "Customers", icon: "users" },
   { label: "Owner panel", icon: "lock" },
 ];
@@ -24,8 +22,6 @@ const statusLabels: Record<SaveState, string> = {
 
 export function Sidebar({ saveState, onSignOut }: { saveState: SaveState; onSignOut?: () => Promise<void> }) {
   const path = usePathname();
-  const router = useRouter();
-  const { setQuickSale } = usePortalCounter();
 
   return (
     <aside className="sidebar">
@@ -39,10 +35,6 @@ export function Sidebar({ saveState, onSignOut }: { saveState: SaveState; onSign
         {navigation.map(({ label, icon, href }) => {
           const content = <><Artwork name={icon} size={20} /><span>{label}</span></>;
           const current = href && (path.replace(/\/$/, "") === href.replace(/\/$/, "") || (path === "/" && icon === "floor"));
-          if (icon === "flash") return <button key={label} type="button" className="nav-item" onClick={() => {
-            setQuickSale(true);
-            if (path !== "/" && path.replace(/\/$/, "") !== "/live-floor") router.push("/live-floor/");
-          }}>{content}</button>;
           return href
             ? <Link key={label} href={href} className={current ? "nav-item current" : "nav-item"} aria-current={current ? "page" : undefined}>{content}</Link>
             : <span key={label} role="link" aria-disabled="true" title="Unavailable in this milestone" className={`nav-item ${icon === "lock" ? "owner-nav" : ""}`}>{content}</span>;

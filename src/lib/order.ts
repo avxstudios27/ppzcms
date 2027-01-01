@@ -87,6 +87,8 @@ export function createOrder(draft: Draft, existing: Order[], startedAt: number):
     version: 0,
     number: draft.number,
     draft: { ...draft, customerName: draft.customerName.trim() || "Walk-in", phone },
+    tokenPaise: bill.tokens,
+    legacyMaggiPaise: bill.maggi,
     calculatedPaise: bill.calculated,
     finalPaise: bill.final,
     balancePaise: bill.due,

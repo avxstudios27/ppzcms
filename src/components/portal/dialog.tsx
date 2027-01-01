@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Artwork } from "./artwork";
 
-export function Dialog({ title, children, onClose, className = "", orderId, drawer = false }: { title: string; children: ReactNode; onClose: () => void; className?: string; orderId?: string; drawer?: boolean }) {
+export function Dialog({ title, children, onClose, className = "", orderId, drawer = false, dismissOutside = false }: { title: string; children: ReactNode; onClose: () => void; className?: string; orderId?: string; drawer?: boolean; dismissOutside?: boolean }) {
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -28,6 +28,11 @@ export function Dialog({ title, children, onClose, className = "", orderId, draw
       aria-labelledby={drawer ? undefined : heading}
       aria-label={drawer ? title : undefined}
       data-order-id={orderId}
+      onClick={dismissOutside ? (event) => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
+      } : undefined}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

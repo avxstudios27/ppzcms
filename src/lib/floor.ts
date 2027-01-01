@@ -199,6 +199,8 @@ export function applyFloorAction(order: Order, action: FloorAction, now: number,
     calculatedPaise,
     finalPaise,
     balancePaise,
+    tokenPaise: tokens,
+    legacyMaggiPaise: maggi,
   };
 }
 

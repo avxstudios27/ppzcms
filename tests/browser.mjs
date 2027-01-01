@@ -4,10 +4,11 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { chromium } from "playwright";
 import { runFloorBrowser, runProtectedExport } from "./floor-browser.mjs";
+import { runRegisterBrowser } from "./register-browser.mjs";
 import { runConnectionBrowser } from "./connection-browser.mjs";
 
 const results = "test-results";
-const exportPath = resolve("out");
+const exportPath = resolve(process.env.PPZ_BROWSER_EXPORT_DIRECTORY ?? "out");
 const time = new Date("2026-12-31T11:00:00Z");
 const png = (directory, frame) => `${directory}/${frame}.png`;
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg", ".ttf": "font/ttf", ".txt": "text/plain" };
@@ -356,11 +357,13 @@ try {
   browser = await chromium.launch({ channel: process.env.PPZ_BROWSER_CHANNEL ?? (process.platform === "darwin" ? "chrome" : undefined) });
   if (process.env.PPZ_CHECK_CONNECTION === "1") await runConnectionBrowser(browser, base);
   else if (process.env.PPZ_CHECK_AUTH === "1") await runProtectedExport(browser, base);
+  else if (process.env.PPZ_REGISTER_ONLY === "1") await runRegisterBrowser(browser, base);
   else if (process.env.PPZ_FLOOR_ONLY === "1") await runFloorBrowser(browser, base);
   else {
     await runVisualAndGroupWorkflow(browser, base);
     await runBlankWorkflow(browser, base);
     await runFloorBrowser(browser, base);
+    await runRegisterBrowser(browser, base);
   }
 } finally {
   await browser?.close();

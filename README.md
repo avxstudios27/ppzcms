@@ -1,6 +1,6 @@
 # PowerPlay Zone · Counter portal
 
-Live Floor is the counter workspace at `/` and `/live-floor/`. Click a machine to start or manage a session. The sidebar and floor header both open Quick Sale. The original entry form remains at `/new-entry/` for bookmarks and existing drafts. Authorized staff sign in with email and password.
+Live Floor is the counter workspace at `/` and `/live-floor/`. Click a machine to start or manage a session. The Live Floor header opens Quick Sale. Daily register opens at `/daily-register/` from the sidebar and Recent payments. The original entry form remains at `/new-entry/` for bookmarks and existing drafts. Authorized staff sign in with email and password.
 
 ## Run locally
 
@@ -15,7 +15,7 @@ A loopback-only demo uses its own browser profile data and exercises both workfl
 
 ## Supabase setup
 
-1. In the Supabase project, open **SQL Editor → New query**. If Milestone 02 is already active, paste the complete [interactive counter migration](supabase/migrations/202612310003_interactive_counter.sql) and run it once. For a fresh test project, apply [the schema migration](supabase/migrations/202612310001_live_floor_schema.sql), [the operations migration](supabase/migrations/202612310002_live_floor_operations.sql), and the interactive counter migration in that order. If the project already tracks these migrations through the Supabase CLI, use `supabase db push` for the pending migration. Apply the new migration before publishing the updated static assets.
+1. In the Supabase project, open **SQL Editor → New query**. If Milestone 02 is already active, paste the complete [interactive counter migration](supabase/migrations/202612310003_interactive_counter.sql) and run it once. For a fresh test project, apply [the schema migration](supabase/migrations/202612310001_live_floor_schema.sql), [the operations migration](supabase/migrations/202612310002_live_floor_operations.sql), the interactive counter migration, and the Daily Register migration in that order. If the project already tracks these migrations through the Supabase CLI, use `supabase db push` for the pending migration. For an existing Milestone 03 project, apply only [the Daily Register migration](supabase/migrations/202612310004_daily_register.sql) in SQL Editor before publishing the updated static assets.
 2. In **Authentication → Providers**, enable email/password and disable public email signups. In **Authentication → Users**, create the first staff account with a unique password. Confirm its email using the admin workflow and copy its Auth user UUID.
 3. In SQL Editor, authorize the account. Replace the placeholder with the Auth user UUID.
 
@@ -81,7 +81,7 @@ The browser fixtures simulate expiry across tabs, including an alert over anothe
 2. Extend 30 minutes and verify ₹170 total. Record ₹50 UPI, then ₹120 cash. The bill should move from Partially paid to Paid. Add one Maggi and check ₹50 due.
 3. Open **End play & checkout**. Confirm ₹50 received to release the machine and close the balance, or choose **End play, collect later** and verify that the bill remains under Outstanding bills.
 4. Start three PS5s for two hours. The shared bill should be ₹720. Two Maggi bring it to ₹820. Extending PS5 02 alone by 30 minutes brings it to ₹890. Use **Add game** to add Pool or switch from an active machine on the same bill.
-5. Open Quick Sale from the sidebar and sell six coins for ₹20. Test a food-only sale and attach a sale to an existing bill through **Charge to**. Check Recent Payments for the amount of each transaction and the current bill status.
+5. Open Quick Sale from the Live Floor header and sell six coins for ₹20. Test a food-only sale and attach a sale to an existing bill through **Charge to**. Check Recent Payments for the amount of each transaction and the current bill status.
 
 In Supabase **Table Editor**, committed orders appear in `ppz_orders`, customers in `ppz_customers`, machine history in `ppz_sessions`, payments in `ppz_payments`, refunds in `ppz_refunds`, and food items and changes in `ppz_food_lines` and `ppz_food_adjustments`. Use `order_id` to find related rows. Older food and arcade entries are in `ppz_order_items`.
 
@@ -98,3 +98,17 @@ Workers serves the Next.js static export from `out/`. With the repository root a
 - Data and pricing: new `src/lib/food.ts`, updated `browser-counter.ts`, `counter-types.ts`, `floor.ts`, `order.ts`, `pricing.ts`, and `supabase/counter.ts`.
 - Database: `supabase/migrations/202612310003_interactive_counter.sql`.
 - Verification: `tests/browser.mjs`, `tests/connection-browser.mjs`, `tests/database.mjs`, and `tests/floor-browser.mjs`.
+
+
+## Milestone 04 · Daily Register
+
+The register reads existing orders, receipts, refunds and item snapshots. Apply [202612310004_daily_register.sql](supabase/migrations/202612310004_daily_register.sql) after the first three migrations. It adds staff-authorized day and bill queries and the indexes that support them. Collection uses the existing versioned payment transaction.
+
+- Billed sales use the IST date on which the bill opened. Cash and UPI use the actual IST date of each payment or refund. An older bill collected today appears in **Payments for earlier bills**. Outstanding shows what is still due on bills opened on the selected date.
+- Active staff can see phone numbers already available to them in the counter's staff-authorized bill data. The register reveals them on demand and keeps phone searches out of the URL and exports. The URL retains the selected date. In-progress register payment inputs stay in memory for the signed-in portal session.
+- **Export CSV** is available to active staff profiles with `is_owner = true`. The database verifies that role for export requests. Loopback demo mode includes the export control for local review.
+- Close day is outside this milestone because the existing project has no day-closure workflow or snapshot. Existing refund operations stay available through Live Floor.
+
+To review on loopback, run `NEXT_PUBLIC_PPZ_LOCAL_DEMO=1 npm run dev -- --hostname 127.0.0.1` and open `/daily-register/`. Start a session or record a sale from Live Floor to populate the register in that browser. Run `PPZ_REGISTER_ONLY=1 npm run test:browser` after a demo static build for the register fixture and screenshots in `test-results/`. For the authenticated connection fixture, build with the test-only URL and key used in `tests/connection-browser.mjs` and run `PPZ_CHECK_CONNECTION=1 npm run test:browser`.
+
+The register page, calendar, phone reveal, and bill drawer live in `src/app/daily-register/` and `src/features/daily-register/`. Date, ledger, and CSV rules live in `src/lib/register-date.ts` and `src/lib/register.ts`. Shared shell, floor links, payment fields, and repository changes reuse the current app and its single Realtime subscription. Register verification is in `tests/register.test.ts`, `tests/register-browser.mjs`, `tests/database.mjs`, and `tests/connection-browser.mjs`.

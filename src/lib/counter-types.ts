@@ -1,3 +1,5 @@
+import type { RegisterDay } from "./register.ts";
+
 export type ActivityId = "ps5" | "ps4" | "racing" | "pool" | "air-hockey";
 export type PaymentMethod = "Cash" | "UPI";
 
@@ -35,6 +37,13 @@ export interface RecordedPayment {
   method: PaymentMethod;
   receivedAt?: number;
   paise: number;
+}
+
+export interface PaymentDraft {
+  method: PaymentMethod | "Split";
+  amount: string | null;
+  cash: string;
+  upi: string;
 }
 
 export interface PriceOverride {
@@ -109,6 +118,8 @@ export interface Order {
   version?: number;
   food?: FoodLine[];
   refunds?: Refund[];
+  tokenPaise?: number;
+  legacyMaggiPaise?: number;
   id: string;
   number: number;
   draft: Draft;
@@ -160,6 +171,8 @@ export interface FloorCommand {
 
 export interface CounterRepository {
   refresh(): Promise<FloorSnapshot>;
+  readRegister(day: string, signal?: AbortSignal, forExport?: boolean): Promise<RegisterDay>;
+  readBill(id: string, signal?: AbortSignal): Promise<Order>;
   watch(onChange: () => void, onConnection: (connected: boolean) => void): () => void;
   mutate(command: FloorCommand): Promise<Order>;
 

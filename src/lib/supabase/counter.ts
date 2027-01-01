@@ -4,6 +4,7 @@ import { getMachine } from "../catalog";
 import type { ActivitySelection, CounterRepository, FoodLine, MenuProduct, Order, Refund, Session } from "../counter-types";
 import { CounterError, occupiedMachines } from "../order";
 import { setServerClock } from "../floor-clock";
+import type { RegisterReceipt } from "../register";
 import { normalizePhone } from "../pricing";
 
 interface SessionRow {
@@ -17,7 +18,7 @@ interface SessionRow {
 interface OrderRow {
   id: string; number: number; version: number; calculated_paise: number; final_paise: number;
   balance_paise: number; adjustment_paise: number; has_override: boolean; created_at: string;
-  customer: { name: string; phone: string };
+  customer: { name: string; phone?: string };
   sessions: SessionRow[];
   food?: FoodLine[];
   refunds?: (Omit<Refund, "receivedAt"> & { receivedAt: string })[];
@@ -61,15 +62,17 @@ function mapOrder(row: OrderRow): Order {
   });
   const groups = Array.from(selections.values());
   const tokens = row.items.find(({ kind }) => kind === "tokens");
+  const maggi = row.items.find(({ kind }) => kind === "maggi");
 
   return {
     id: row.id, number: row.number, version: row.version, sessions, payments, food: row.food,
+    tokenPaise: tokens?.price_paise, legacyMaggiPaise: maggi?.price_paise,
     refunds: row.refunds?.map((refund) => ({ ...refund, receivedAt: Date.parse(refund.receivedAt) })),
     startedAt: Date.parse(row.created_at), calculatedPaise: row.calculated_paise, finalPaise: row.final_paise, balancePaise: row.balance_paise,
     draft: {
-      id: row.id, number: row.number, customerName: row.customer.name, phone: row.customer.phone,
+      id: row.id, number: row.number, customerName: row.customer.name, phone: row.customer.phone ?? "",
       activeSelectionId: groups[0]?.id ?? "", selections: groups, payments,
-      extras: { maggi: row.items.find(({ kind }) => kind === "maggi")?.quantity ?? 0, tokens: {
+      extras: { maggi: maggi?.quantity ?? 0, tokens: {
         quantity: tokens?.quantity ?? 0, ...(tokens?.custom_price ? { customPaise: tokens.price_paise } : {}),
       } },
       override: row.has_override ? {
@@ -117,6 +120,17 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
 
   return {
     refresh,
+    async readRegister(day, signal, forExport = false) {
+      const data = await rpc<{
+        orders: OrderRow[];
+        earlierReceipts: (Omit<RegisterReceipt, "receivedAt"> & { receivedAt: string })[];
+        canExport: boolean;
+      }>("ppz_register_day", { p_day: day, p_export: forExport }, signal);
+      return { ...data, orders: data.orders.map(mapOrder),
+        earlierReceipts: data.earlierReceipts.map((item) => ({ ...item, receivedAt: Date.parse(item.receivedAt) })),
+      };
+    },
+    readBill: async (id, signal) => mapOrder(await rpc<OrderRow>("ppz_register_bill", { p_order: id }, signal)),
     async load() {
       const [state, floor] = await Promise.all([storage.load(), refresh().catch(() => null)]);
       return { ...state, orders: floor?.orders ?? orders, menu, reachable: floor !== null };

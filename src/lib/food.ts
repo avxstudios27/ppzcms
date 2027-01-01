@@ -23,7 +23,7 @@ export function addFood(lines: FoodLine[], picks: FoodPick[], menu: MenuProduct[
 export function foodLines(order: Order): FoodLine[] {
   const legacy = order.draft.extras.maggi;
   return [
-    ...(legacy ? [{ id: "legacy-maggi", productId: "maggi", name: "Maggi", quantity: legacy, unitPaise: MAGGI_PAISE }] : []),
+    ...(legacy ? [{ id: "legacy-maggi", productId: "maggi", name: "Maggi", quantity: legacy, unitPaise: order.legacyMaggiPaise === undefined ? MAGGI_PAISE : order.legacyMaggiPaise / legacy }] : []),
     ...(order.food ?? []).filter(({ quantity }) => quantity > 0),
   ];
 }

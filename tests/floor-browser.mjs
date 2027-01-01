@@ -172,7 +172,7 @@ async function runSingle(browser, base) {
   await seeText(page, "₹50 received. PS5 · 01 is available.");
   assert.equal(await page.getByRole("region", { name: "Recent payment records" }).locator("tbody tr").count(), 4);
 
-  await page.locator(".sidebar").getByRole("button", { name: "Quick sale" }).click();
+  await button(page, "Quick sale").click();
   await button(modal(page), "6 · ₹20").click();
   await button(modal(page), "Add one Maggi").click();
   await amount(page, "Total", "₹70");
@@ -309,7 +309,7 @@ export async function runFloorBrowser(browser, base) {
 
 export async function runProtectedExport(browser, base) {
   const page = await browser.newPage();
-  for (const path of ["/", "/live-floor/", "/new-entry/", "/login/"]) {
+  for (const path of ["/", "/live-floor/", "/new-entry/", "/login/", "/daily-register/"]) {
     await page.goto(base + path);
     await page.getByRole("heading", { name: "PowerPlay Zone" }).waitFor();
     assert.equal(await page.getByRole("heading", { name: "Live floor" }).count(), 0);

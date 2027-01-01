@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Artwork } from "@/components/portal/artwork";
 import { Field, MoneyInput, WholeInput } from "@/features/new-entry/fields";
 import { getActivity, machines } from "@/lib/catalog";
-import type { Draft, Extras, FoodPick, Machine, MenuProduct, RecordedPayment, TimeChoice } from "@/lib/counter-types";
+import type { Draft, Extras, FoodPick, Machine, MenuProduct, PaymentDraft, RecordedPayment, TimeChoice } from "@/lib/counter-types";
 import { machineName } from "@/lib/floor";
 import { amountInput, durationLabel, money, packagePrice, parseAmount, tokensPrice, validMinutes } from "@/lib/pricing";
 
@@ -118,17 +118,22 @@ export function CoinPicker({ tokens, onChange }: { tokens: Extras["tokens"]; onC
   </div>;
 }
 
-export function PaymentFields({ ceiling, label, onConfirm, disabled = false, presets = true }: {
+export function PaymentFields({ ceiling, label, onConfirm, disabled = false, presets = true, initialDraft, onDraftChange }: {
   ceiling: number;
   label: (paise: number) => string;
   onConfirm: (payments: RecordedPayment[]) => Promise<string | void>;
   disabled?: boolean;
   presets?: boolean;
+  initialDraft?: PaymentDraft;
+  onDraftChange?: (draft: PaymentDraft) => void;
 }) {
-  const [method, setMethod] = useState<"Cash" | "UPI" | "Split">("Cash");
-  const [amount, setAmount] = useState<string | null>(null);
-  const [cash, setCash] = useState("");
-  const [upi, setUpi] = useState("");
+  const [fields, setFields] = useState<PaymentDraft>(initialDraft ?? { method: "Cash", amount: null, cash: "", upi: "" });
+  const { method, amount, cash, upi } = fields;
+  function edit(changes: Partial<PaymentDraft>) {
+    const next = { ...fields, ...changes };
+    setFields(next);
+    onDraftChange?.(next);
+  }
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const attempt = useRef<{ key: string; payments: RecordedPayment[] } | null>(null);
@@ -162,16 +167,16 @@ export function PaymentFields({ ceiling, label, onConfirm, disabled = false, pre
   return <div className="drawer-fields">
     <span className="field-label">Payment method</span>
     <div className="drawer-options">
-      {(["Cash", "UPI", "Split"] as const).map((option) => <button type="button" className="outline-button" key={option} aria-pressed={method === option} disabled={busy || disabled} onClick={() => setMethod(option)}>{option}</button>)}
+      {(["Cash", "UPI", "Split"] as const).map((option) => <button type="button" className="outline-button" key={option} aria-pressed={method === option} disabled={busy || disabled} onClick={() => edit({ method: option })}>{option}</button>)}
     </div>
     {method === "Split" ? <div className="drawer-columns">
-      <Field label="Cash received (₹)"><MoneyInput value={cash} disabled={busy || disabled} onChange={(e) => setCash(e.target.value)} /></Field>
-      <Field label="UPI received (₹)"><MoneyInput value={upi} disabled={busy || disabled} onChange={(e) => setUpi(e.target.value)} /></Field>
+      <Field label="Cash received (₹)"><MoneyInput value={cash} disabled={busy || disabled} onChange={(e) => edit({ cash: e.target.value })} /></Field>
+      <Field label="UPI received (₹)"><MoneyInput value={upi} disabled={busy || disabled} onChange={(e) => edit({ upi: e.target.value })} /></Field>
     </div> : <>
-      <Field label="Amount received (₹)"><MoneyInput value={amount ?? amountInput(ceiling)} disabled={busy || disabled} onChange={(e) => setAmount(e.target.value)} /></Field>
+      <Field label="Amount received (₹)"><MoneyInput value={amount ?? amountInput(ceiling)} disabled={busy || disabled} onChange={(e) => edit({ amount: e.target.value })} /></Field>
       {presets && <div className="drawer-options">
-        {[5000, 10000, 20000].map((value) => <button type="button" key={value} disabled={value > ceiling || busy || disabled} className="outline-button" onClick={() => setAmount(amountInput(value))}>{money(value)}</button>)}
-        <button type="button" className="outline-button" disabled={busy || disabled} onClick={() => setAmount(null)}>Full</button>
+        {[5000, 10000, 20000].map((value) => <button type="button" key={value} disabled={value > ceiling || busy || disabled} className="outline-button" onClick={() => edit({ amount: amountInput(value) })}>{money(value)}</button>)}
+        <button type="button" className="outline-button" disabled={busy || disabled} onClick={() => edit({ amount: null })}>Full</button>
       </div>}
     </>}
     {error && <p className="field-error" role="alert">{error}</p>}

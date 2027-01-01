@@ -1,0 +1,130 @@
+.daily-register { min-width: 0; }
+.register-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 19px; }
+.register-title { color: var(--ink); font-size: 31px; font-weight: 700; line-height: 1.23; }
+.register-header .outline-button { min-height: 44px; flex: none; }
+.register-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 19px; }
+.register-date-controls { display: flex; align-items: center; gap: 5px; }
+.register-date-controls button { min-width: 44px; min-height: 44px; padding-inline: 10px; }
+.register-date-button { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.register-today { min-height: 44px; padding-inline: 13px; color: var(--blue); }
+.register-bill-count { margin-left: 6px; font-size: 14px; white-space: nowrap; }
+.register-clear-search { font-size: 13px; white-space: nowrap; min-height: 44px; }
+.top-search:has(.register-clear-search) input::-webkit-search-cancel-button { display: none; }
+.register-summary.panel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; margin: 0 0 19px; }
+.register-summary > div { min-width: 0; padding: 15px 20px; }
+.register-summary > div + div { border-left: 1px solid var(--border); }
+.register-summary dt { position: relative; display: flex; align-items: center; gap: 4px; min-height: 24px; color: var(--muted); font-size: 14px; font-weight: 700; }
+.register-summary dd { margin-top: 2px; font-size: 27px; line-height: 1.16; font-weight: 700; overflow-wrap: anywhere; }
+.register-summary dd, .register-table td:nth-child(7), .register-status small, .register-earlier li strong, .register-mobile-bill > strong { font-variant-numeric: tabular-nums; }
+.register-warning { color: var(--warning); }
+.register-info { display: inline-flex; align-items: center; height: 0; }
+.register-info > button { display: inline-grid; place-content: center; width: 24px; height: 24px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.register-info > button::before { content: ""; width: 15px; height: 15px; position: absolute; align-self: center; justify-self: center; border: 1px solid var(--border); border-radius: 50%; pointer-events: none; }
+.register-info > span, .register-phone-tooltip { z-index: 20; background: var(--sidebar); color: #fff; border-radius: 7px; font-weight: 400; font-size: 13px; box-shadow: 0 2px 9px #10142122; }
+.register-info > span { position: absolute; top: calc(100% + 4px); right: 0; width: min(246px, 75vw); padding: 8px 11px; }
+.register-filters { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
+.register-filter-buttons { display: flex; align-items: center; min-width: 0; gap: clamp(8px, 2.5vw, 28px); }
+.register-filter-buttons button { position: relative; padding: 0 3px; min-height: 44px; color: var(--muted); font-weight: 700; white-space: nowrap; cursor: pointer; }
+.register-filter-buttons button[aria-pressed="true"] { color: var(--blue); }
+.register-filter-buttons button[aria-pressed="true"]::after { position: absolute; content: ""; height: 3px; background: var(--blue); border-radius: 3px; inset: auto 3px 0; }
+.register-phone-help { font-size: 13px; text-align: right; }
+.register-table-wrap.panel { padding: 0; overflow: auto; }
+.register-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; text-align: left; }
+.register-table thead th { background: var(--canvas); color: var(--muted); font-weight: 700; font-size: 13px; height: 44px; white-space: nowrap; }
+.register-table td, .register-table th { padding: 0 12px; border-bottom: 1px solid var(--border); }
+.register-table td { height: 54px; font-size: 14px; }
+.register-table th:first-child { width: 7%; }
+.register-table th:nth-child(2) { width: 8%; }
+.register-table th:nth-child(3) { width: 19%; }
+.register-table th:nth-child(4) { width: 24%; }
+.register-table th:nth-child(5) { width: 10%; }
+.register-table th:nth-child(6) { width: 8%; }
+.register-table th:nth-child(7) { width: 11%; }
+.register-table th:nth-child(8) { width: 13%; }
+.register-table td:nth-child(7), .register-table th:nth-child(7) { text-align: right; }
+.register-table td:nth-child(7) { font-weight: 700; overflow-wrap: anywhere; }
+.register-table td:nth-child(2), .register-table td:nth-child(5) { white-space: nowrap; }
+.register-table td:last-child, .register-table th:last-child { padding-left: 18px; }
+.register-table tbody tr { cursor: pointer; }
+.register-table tbody tr:hover, .register-table tbody tr:focus-within { background: #f7f9fd; }
+.register-table tbody tr:last-child td { border-bottom: 0; }
+.register-table tr:first-child th:first-child { border-top-left-radius: 10px; }
+.register-table tr:first-child th:last-child { border-top-right-radius: 10px; }
+.register-customer, .register-item-labels { display: flex; align-items: center; min-width: 0; gap: 5px; }
+.register-customer > span, .register-item-labels > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.register-item-labels > small { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.register-phone.icon-button { width: 34px; height: 40px; flex: none; }
+.register-phone-tooltip { position: fixed; display: grid; place-content: center; width: 166px; min-height: 33px; padding: 5px 8px; pointer-events: none; font-variant-numeric: tabular-nums; }
+.register-status { display: grid; justify-items: start; font-size: 13px; line-height: 1.2; gap: 3px; }
+.register-status strong { white-space: nowrap; }
+.register-status small { color: var(--muted); }
+.register-status [data-status="Paid"] { color: var(--success); }
+.register-status [data-status="Partial"] { color: var(--warning); }
+.register-status [data-status="Unpaid"] { color: var(--expired); }
+.register-status [data-status="Credit"] { color: var(--blue); }
+.register-bill-link { min-height: 44px; }
+.register-pagination { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 10px; font-size: 14px; }
+.register-pagination > div { display: flex; gap: 6px; }
+.register-pagination button { min-height: 44px; padding-inline: 10px; }
+.register-empty.panel { display: grid; justify-items: center; gap: 12px; padding: 38px 14px; }
+.register-inline-alert { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.register-earlier.panel { padding: 13px 16px; margin-top: 20px; }
+.register-earlier h2 { font-size: 17px; font-weight: 700; }
+.register-earlier li { display: grid; grid-template-columns: minmax(55px, .8fr) 1fr 1fr 1fr; align-items: center; gap: 6px; border-top: 1px solid var(--border); }
+.register-earlier li button { min-height: 44px; justify-self: start; }
+.register-earlier li time { color: var(--muted); }
+.register-earlier li strong { text-align: right; overflow-wrap: anywhere; }
+.register-mobile-list { display: none; }
+.register-calendar.portal-dialog { width: min(420px, calc(100% - 22px)); }
+.register-calendar .dialog-header { min-height: 60px; padding-inline: 17px; }
+.register-calendar-body { padding: 14px 17px 16px; }
+.register-calendar-controls { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(70px, .66fr) 44px; gap: 6px; }
+.register-calendar-controls .outline-button { min-height: 44px; padding-inline: 0; }
+.register-calendar-controls .control { min-width: 0; min-height: 44px; padding-inline: 7px; background: var(--surface); }
+.register-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: center; gap: 2px; padding-block: 12px; text-align: center; }
+.register-calendar-grid > span { color: var(--muted); font-size: 12px; }
+.register-calendar-grid > button { min-height: 44px; font-size: 15px; border: 1px solid transparent; border-radius: 7px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.register-calendar-grid > button:hover { background: var(--selected); }
+.register-calendar-grid > button[aria-current="date"] { border-color: var(--blue); }
+.register-calendar-grid > button[aria-pressed="true"] { background: var(--blue); color: #fff; font-weight: 700; }
+.register-calendar-grid > button:disabled { cursor: default; background: transparent; color: var(--muted); opacity: .45; }
+.register-calendar-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.register-calendar-actions button { min-height: 44px; }
+.register-bill .drawer-row small { display: block; color: var(--muted); font-size: 13px; }
+.register-bill .drawer-customer p { font-size: 14px; }
+.register-bill-notice { color: var(--success); font-weight: 700; }
+
+@media (max-width: 1100px) {
+  .register-table td, .register-table th { padding-inline: 8px; }
+  .register-table td:last-child, .register-table th:last-child { padding-left: 10px; }
+  .register-summary > div { padding-inline: 14px; }
+}
+@media (max-width: 850px) {
+  .register-table-wrap { display: none; }
+  .register-phone-help { display: none; }
+  .register-mobile-list { display: grid; gap: 8px; }
+  .register-mobile-bill.panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, auto); gap: 3px 12px; align-items: start; padding: 10px 13px 2px; cursor: pointer; }
+  .register-mobile-bill > strong, .register-mobile-bill > .register-status { justify-self: end; text-align: right; }
+  .register-mobile-bill > .register-status { justify-items: end; }
+  .register-mobile-bill .register-customer { font-weight: 700; }
+  .register-mobile-bill .register-customer, .register-mobile-bill > strong { min-height: 44px; display: flex; align-items: center; }
+  .register-phone.icon-button { width: 44px; height: 44px; }
+  .register-mobile-bill .register-item-labels { font-size: 14px; }
+  .register-mobile-meta { display: flex; align-items: center; gap: 13px; grid-column: 1 / -1; font-size: 13px; }
+}
+@media (max-width: 720px) {
+  .register-summary.panel { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
+  .register-summary > div { padding: 10px 13px; }
+  .register-summary > div:nth-child(3) { border-left: 0; }
+  .register-summary > div:nth-child(n + 3) { border-top: 1px solid var(--border); }
+  .register-summary dd { font-size: 23px; }
+  .register-header, .register-dates { margin-bottom: 12px; }
+  .register-title { font-size: 27px; }
+  .register-info > button { width: 44px; height: 32px; }
+}
+@media (max-width: 410px) {
+  .register-dates { gap: 5px; }
+  .register-bill-count { margin-left: 3px; }
+  .register-header .outline-button { padding-inline: 8px; font-size: 14px; }
+  .register-earlier li { font-size: 13px; }
+}

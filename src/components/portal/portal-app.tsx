@@ -2,13 +2,14 @@
 
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { browserCounter } from "@/lib/browser-counter";
 import { getSupabase, isLocalDemo } from "@/lib/supabase/client";
 import { supabaseCounter } from "@/lib/supabase/counter";
 import { useCounter } from "@/features/new-entry/use-counter";
 import { NotificationProvider } from "@/features/notifications/provider";
-import type { CounterRepository } from "@/lib/counter-types";
+import type { CollectionAttempt } from "@/lib/register";
+import type { CounterRepository, PaymentDraft } from "@/lib/counter-types";
 import { ArtworkProvider, type ArtworkMap } from "./artwork";
 import { CounterProvider, type PortalChildren } from "./portal-context";
 import { PortalShell } from "./portal-shell";
@@ -105,8 +106,20 @@ function CounterApp({ repository, demo, children, onSignOut, message }: PortalCh
   const counter = useCounter(repository, demo);
   const [openFood, setOpenFood] = useState(false);
   const [quickSale, setQuickSale] = useState(false);
+  const registerAttempts = useRef(new Map<string, CollectionAttempt>());
+  const [registerPaymentDrafts, setRegisterPaymentDrafts] = useState<Record<string, PaymentDraft>>({});
+  const saveRegisterPaymentDraft = useCallback((id: string, draft?: PaymentDraft) => {
+    setRegisterPaymentDrafts((prior) => {
+      const next = { ...prior };
+      if (draft) next[id] = draft;
+      else delete next[id];
+      return next;
+    });
+  }, []);
+  const [registerSearch, updateRegisterSearch] = useState({ text: "", revision: 0 });
+  const setRegisterSearch = (text: string) => updateRegisterSearch((previous) => ({ text, revision: previous.revision + 1 }));
   return (
-    <CounterProvider value={{ ...counter, openFood, setOpenFood, quickSale, setQuickSale }}>
+    <CounterProvider value={{ ...counter, openFood, setOpenFood, quickSale, setQuickSale, registerSearch, setRegisterSearch, registerAttempts, registerPaymentDrafts, saveRegisterPaymentDraft }}>
       <NotificationProvider orders={counter.orders} demo={demo} ready={Boolean(counter.draft)}>
         <PortalShell saveState={counter.saveState} orders={counter.orders} onSignOut={onSignOut} demo={demo}>
           {message && <p className="error-banner" role="alert">{message}</p>}
