@@ -5,6 +5,8 @@ import type { useCounter } from "@/features/new-entry/use-counter";
 
 type PortalCounter = ReturnType<typeof useCounter> & {
   openFood: boolean;
+  quickSale: boolean;
+  setQuickSale: (open: boolean) => void;
   setOpenFood: (open: boolean) => void;
 };
 

@@ -5,10 +5,10 @@ import { createSelection, getActivity, getMachine } from "@/lib/catalog";
 import { CounterError } from "@/lib/order";
 import { agreePrice, getBill } from "@/lib/pricing";
 import { setServerClock } from "@/lib/floor-clock";
-import type { CounterRepository, CounterSnapshot, Draft, FloorCommand, Order } from "@/lib/counter-types";
+import type { CounterRepository, CounterSnapshot, Draft, FloorCommand, MenuProduct, Order } from "@/lib/counter-types";
 
 export type SaveState = "loading" | "saving" | "saved" | "error";
-export type Connection = "connected" | "polling" | "reconnecting" | "offline" | "save failed";
+export type Connection = "connected" | "polling" | "reconnecting" | "offline";
 
 const BACKUP_REFRESH_MS = 5_000;
 const REALTIME_RECONCILE_MS = 60_000;
@@ -40,6 +40,7 @@ export function prepareDraftMachine(draft: Draft, machineId: string): Draft {
 export function useCounter(repository: CounterRepository, demo: boolean) {
   const [snapshot, setSnapshot] = useState<CounterSnapshot | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [menu, setMenu] = useState<MenuProduct[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [saveState, setSaveState] = useState<SaveState>("loading");
   const [connection, setConnection] = useState<Connection>(demo ? "connected" : "reconnecting");
@@ -98,6 +99,7 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
         refreshedAt = Date.now();
         serverReady.current = true;
         setOrders(floor.orders);
+        setMenu(floor.menu ?? []);
         publishConnection();
       } catch {
         if (active) {
@@ -139,10 +141,11 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
       revision.current = state.revision;
       loaded = true;
       refreshedAt = Date.now();
-      serverReady.current = true;
+      serverReady.current = state.reachable !== false;
       setSnapshot(state);
       setDraft(state.draft);
       setOrders(state.orders);
+      setMenu(state.menu ?? []);
       setSaveState("saved");
       publishConnection();
       if (requested) {
@@ -219,7 +222,6 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
       return true;
     } catch (cause) {
       setError(displayError(cause, fallback));
-      if (!demo) setConnection(navigator.onLine ? "save failed" : "offline");
       refresh.current();
       return false;
     } finally {
@@ -242,14 +244,26 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
       if (!demo) setConnection(realtimeReady.current ? "connected" : "polling");
       return order;
     } catch (cause) {
-      if (!demo) setConnection(navigator.onLine ? "save failed" : "offline");
+      refresh.current();
+      throw cause;
+    }
+  }
+
+  async function startSale(sale: Draft) {
+    assertWritable();
+    try {
+      const order = await repository.startSale(sale);
+      setOrders((current) => [...current.filter(({ id }) => id !== order.id), order].sort((a, b) => a.number - b.number));
+      if (!demo) setConnection(realtimeReady.current ? "connected" : "polling");
+      return order;
+    } catch (cause) {
       refresh.current();
       throw cause;
     }
   }
 
   return {
-    draft, orders, save, saveState, busy, error, demo, connection, mutate,
+    draft, orders, menu, startSale, save, saveState, busy, error, demo, connection, mutate,
     confirmation: orders.find((order) => order.id === snapshot?.confirmationId),
     retry: () => {
       if (draft) save(draft);

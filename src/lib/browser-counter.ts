@@ -1,5 +1,6 @@
 import { createDraft } from "./catalog.ts";
 import { CounterError, createOrder, occupiedMachines } from "./order.ts";
+import { demoMenu } from "./food.ts";
 import { applyFloorAction } from "./floor.ts";
 import type { CounterRepository, CounterSnapshot, Draft, Order } from "./counter-types.ts";
 
@@ -40,6 +41,7 @@ function initialState(): CounterSnapshot {
     nextNumber: 1002,
     draft: createDraft(1001),
     orders: [],
+    menu: demoMenu,
     confirmationId: null,
   };
 }
@@ -99,7 +101,7 @@ export function draftCounter(key = stateKey): CounterRepository & {
   confirm(draft: Draft, revision: number, order: Order): Promise<CounterSnapshot>;
 } {
   return {
-  refresh: async () => ({ orders: (await transact(key, (state) => state)).orders }),
+  refresh: async () => ({ orders: (await transact(key, (state) => state)).orders, menu: demoMenu }),
   watch(onChange, onConnection) {
     onConnection(true);
     const channel = new BroadcastChannel(counterUpdates);
@@ -119,7 +121,7 @@ export function draftCounter(key = stateKey): CounterRepository & {
       if (entry === JSON.stringify(command)) return previous;
       if (entry) throw new CounterError("This action identifier is already in use.");
       if ((order.version ?? 0) !== command.version) throw new CounterError("The bill changed. Review it before retrying.");
-      const updated = applyFloorAction(order, command.action, Date.now());
+      const updated = applyFloorAction(order, command.action, Date.now(), previous.orders);
       return {
         ...previous,
         orders: previous.orders.map((item) => item.id === order.id ? updated : item),
@@ -147,6 +149,14 @@ export function draftCounter(key = stateKey): CounterRepository & {
       orders: [...state.orders, order],
     };
   }),
+  startSale: async (draft) => {
+    const state = await transact(key, (previous) => {
+      if (previous.orders.some(({ id }) => id === draft.id)) return previous;
+      const order = createOrder({ ...draft, number: previous.nextNumber }, previous.orders, Date.now());
+      return { ...previous, nextNumber: previous.nextNumber + 1, orders: [...previous.orders, order] };
+    });
+    return state.orders.find(({ id }) => id === draft.id)!;
+  },
   newEntry: (confirmationId) => transact(key, (state) => {
     if (state.confirmationId !== confirmationId) return state;
 

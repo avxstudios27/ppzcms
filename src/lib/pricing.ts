@@ -66,16 +66,17 @@ export function selectionPrice(selection: ActivitySelection) {
 
 export function getBill(draft: Draft) {
   const hasItems = draft.selections.some(({ machines }) => machines.length > 0)
-    || draft.extras.maggi > 0 || draft.extras.tokens.quantity > 0;
+    || draft.extras.maggi > 0 || draft.extras.tokens.quantity > 0 || Boolean(draft.food?.length);
   const tokens = tokensPrice(draft.extras.tokens.quantity, draft.extras.tokens.customPaise);
   const maggi = draft.extras.maggi * MAGGI_PAISE;
-  const calculated = draft.selections.reduce((total, line) => total + selectionPrice(line), maggi + (tokens ?? 0));
+  const food = (draft.food ?? []).reduce((total, line) => total + line.quantity * line.unitPaise, 0);
+  const calculated = draft.selections.reduce((total, line) => total + selectionPrice(line), maggi + food + (tokens ?? 0));
   const final = draft.override?.finalPaise ?? calculated;
   const paid = draft.payments.reduce((total, payment) => total + payment.paise, 0);
   const complete = hasItems && tokens !== null && validAmount(maggi) && validAmount(calculated)
     && draft.selections.every((selection) => selection.machines.every(({ time }) => sessionPrice(selection.activityId, time) !== null));
 
-  return { calculated, final, paid, due: final - paid, hasItems, complete, maggi, tokens: tokens ?? 0 };
+  return { calculated, final, paid, due: final - paid, hasItems, complete, maggi, food, tokens: tokens ?? 0 };
 }
 
 export function agreePrice(originalPaise: number, finalPaise: number): PriceOverride {

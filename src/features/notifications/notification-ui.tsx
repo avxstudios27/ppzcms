@@ -31,16 +31,21 @@ function AlertDetails({ alert }: { alert: FloorAlert }) {
 
 export function FloorToasts() {
   const { alerts, acknowledge, openSession } = useNotifications();
-  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
+  const [target, setTarget] = useState<{ dialog: HTMLDialogElement | null; orderId?: string }>({ dialog: null });
+  const { dialog, orderId: openOrder } = target;
 
   useEffect(() => {
-    const update = () => setDialog(Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1) ?? null);
+    const update = () => {
+      const dialog = Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1) ?? null;
+      const orderId = dialog?.dataset.orderId;
+      setTarget((previous) => previous.dialog === dialog && previous.orderId === orderId ? previous : { dialog, orderId });
+    };
     const observer = new MutationObserver(update);
-    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "data-order-id"] });
     return () => observer.disconnect();
   }, []);
 
-  const visible = alerts.filter(({ read, dismissed, resolved, orderId }) => !read && !dismissed && !resolved && orderId !== dialog?.dataset.orderId)
+  const visible = alerts.filter(({ read, dismissed, resolved, orderId }) => !read && !dismissed && !resolved && orderId !== openOrder)
     .sort((a, b) => Number(b.kind === "expired") - Number(a.kind === "expired") || b.createdAt - a.createdAt);
   if (!visible.length || dialog?.classList.contains("notification-dialog")) return null;
 
@@ -54,8 +59,8 @@ export function FloorToasts() {
               <button className="text-button" type="button" onClick={() => openSession({ orderId: alert.orderId, sessionIds: alert.sessionIds, view: "extend" })}>
                 {alert.sessionIds.length > 1 ? "Extend sessions" : "+ Extend"}
               </button>
-              <button className="text-button" type="button" onClick={() => openSession({ orderId: alert.orderId, sessionIds: alert.sessionIds, view: "bill" })}>View bill</button>
             </>}
+            <button className="text-button" type="button" onClick={() => openSession({ orderId: alert.orderId, sessionIds: alert.sessionIds, view: "bill" })}>Manage</button>
             <button className="text-button secondary-text" type="button" onClick={() => acknowledge(alert.id, true)}>Dismiss</button>
           </div>
         </section>

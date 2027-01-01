@@ -43,6 +43,31 @@ export interface PriceOverride {
   adjustmentPaise: number;
 }
 
+export interface MenuProduct {
+  id: string;
+  name: string;
+  unitPaise: number;
+}
+
+export interface FoodPick {
+  productId: string;
+  quantity: number;
+  unitPaise: number;
+}
+
+export interface FoodLine extends FoodPick {
+  id: string;
+  name: string;
+}
+
+export interface Refund {
+  id: string;
+  paymentId: string;
+  paise: number;
+  reason: string;
+  receivedAt: number;
+}
+
 export interface Draft {
   id: string;
   number: number;
@@ -51,6 +76,7 @@ export interface Draft {
   activeSelectionId: string;
   selections: ActivitySelection[];
   extras: Extras;
+  food?: FoodPick[];
   payments: RecordedPayment[];
   override: PriceOverride | null;
 }
@@ -64,6 +90,7 @@ export interface Session {
   id: string;
   orderId: string;
   machineId: string;
+  selectionId?: string;
   startsAt: number;
   endedAt?: number | null;
   createdAt?: number;
@@ -80,6 +107,8 @@ export interface Session {
 
 export interface Order {
   version?: number;
+  food?: FoodLine[];
+  refunds?: Refund[];
   id: string;
   number: number;
   draft: Draft;
@@ -99,17 +128,26 @@ export interface CounterSnapshot {
   orders: Order[];
   confirmationId: string | null;
   operations?: Record<string, string>;
+  menu?: MenuProduct[];
+  reachable?: boolean;
 }
 
 export interface FloorSnapshot {
   orders: Order[];
   serverNow?: number;
+  menu?: MenuProduct[];
 }
 
 export type FloorAction =
   | { kind: "extend"; sessions: { id: string; minutes: number; paise?: number; reason?: string }[]; confirmAdjustment: boolean }
   | { kind: "end"; ids: string[] }
   | { kind: "extras"; extras: Extras }
+  | { kind: "food"; picks: FoodPick[]; tokens?: Extras["tokens"] }
+  | { kind: "foodQuantity"; lineId: string; quantity: number; reason: string }
+  | { kind: "game"; selection: ActivitySelection; replaceId?: string }
+  | { kind: "finish"; ids: string[]; payments: RecordedPayment[]; collectLater: boolean }
+  | { kind: "price"; finalPaise: number; reason: string }
+  | { kind: "refund"; paymentId: string; paise: number; reason: string }
   | { kind: "payment"; payment: RecordedPayment }
   | { kind: "payments"; payments: RecordedPayment[] };
 
@@ -128,6 +166,7 @@ export interface CounterRepository {
   load(): Promise<CounterSnapshot>;
   saveDraft(draft: Draft, revision: number): Promise<CounterSnapshot>;
   start(draft: Draft, revision: number): Promise<CounterSnapshot>;
+  startSale(draft: Draft): Promise<Order>;
   newEntry(confirmationId: string): Promise<CounterSnapshot>;
   getOccupiedMachines(orders: Order[], at: number): ReadonlySet<string>;
 }

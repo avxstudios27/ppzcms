@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { draftCounter } from "../browser-counter";
 import { getMachine } from "../catalog";
-import type { ActivitySelection, CounterRepository, Order, Session } from "../counter-types";
+import type { ActivitySelection, CounterRepository, FoodLine, MenuProduct, Order, Refund, Session } from "../counter-types";
 import { CounterError, occupiedMachines } from "../order";
 import { setServerClock } from "../floor-clock";
 import { normalizePhone } from "../pricing";
@@ -19,6 +19,8 @@ interface OrderRow {
   balance_paise: number; adjustment_paise: number; has_override: boolean; created_at: string;
   customer: { name: string; phone: string };
   sessions: SessionRow[];
+  food?: FoodLine[];
+  refunds?: (Omit<Refund, "receivedAt"> & { receivedAt: string })[];
   items: { kind: "maggi" | "tokens" | "controller"; selection_id: string | null; quantity: number; price_paise: number; custom_price: boolean }[];
   payments: { id: string; method: "Cash" | "UPI"; paise: number; received_at: string }[];
 }
@@ -45,7 +47,7 @@ function mapOrder(row: OrderRow): Order {
     }
     group.machines.push({ machineId: session.machine_id, time });
     return {
-      id: session.id, orderId: row.id, machineId: session.machine_id,
+      id: session.id, selectionId: session.selection_id, orderId: row.id, machineId: session.machine_id,
       startsAt: Date.parse(session.starts_at), endsAt: Date.parse(session.scheduled_end_at),
       endedAt: session.ended_at ? Date.parse(session.ended_at) : null,
       createdAt: Date.parse(session.created_at), updatedAt: Date.parse(session.updated_at),
@@ -61,7 +63,8 @@ function mapOrder(row: OrderRow): Order {
   const tokens = row.items.find(({ kind }) => kind === "tokens");
 
   return {
-    id: row.id, number: row.number, version: row.version, sessions, payments,
+    id: row.id, number: row.number, version: row.version, sessions, payments, food: row.food,
+    refunds: row.refunds?.map((refund) => ({ ...refund, receivedAt: Date.parse(refund.receivedAt) })),
     startedAt: Date.parse(row.created_at), calculatedPaise: row.calculated_paise, finalPaise: row.final_paise, balancePaise: row.balance_paise,
     draft: {
       id: row.id, number: row.number, customerName: row.customer.name, phone: row.customer.phone,
@@ -80,6 +83,7 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
   const storage = draftCounter(`staff:${staffId}`);
   let orders: Order[] = [];
   let sequence = 0;
+  let menu: MenuProduct[] = [];
 
   async function rpc<T>(name: string, args?: Record<string, unknown>, signal?: AbortSignal) {
     const request = client.rpc(name, args);
@@ -96,12 +100,13 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
   async function refresh() {
     const request = ++sequence;
     const sentAt = Date.now();
-    const snapshot = await rpc<{ serverNow: string; orders: OrderRow[] }>("ppz_snapshot", undefined, AbortSignal.timeout(10_000));
+    const snapshot = await rpc<{ serverNow: string; orders: OrderRow[]; menu?: MenuProduct[] }>("ppz_snapshot", undefined, AbortSignal.timeout(10_000));
     if (request === sequence) {
       orders = snapshot.orders.map(mapOrder);
+      menu = snapshot.menu ?? [];
       setServerClock(Date.parse(snapshot.serverNow), sentAt);
     }
-    return { orders, serverNow: Date.parse(snapshot.serverNow) };
+    return { orders, menu, serverNow: Date.parse(snapshot.serverNow) };
   }
 
   function merge(order: Order) {
@@ -113,8 +118,8 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
   return {
     refresh,
     async load() {
-      const [state, floor] = await Promise.all([storage.load(), refresh()]);
-      return { ...state, orders: floor.orders };
+      const [state, floor] = await Promise.all([storage.load(), refresh().catch(() => null)]);
+      return { ...state, orders: floor?.orders ?? orders, menu, reachable: floor !== null };
     },
     async saveDraft(draft, revision) {
       return { ...await storage.saveDraft(draft, revision), orders };
@@ -126,19 +131,26 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
       const confirmation = await storage.confirm(draft, revision, order);
       return { ...confirmation, orders };
     },
+    async startSale(draft) {
+      const phone = normalizePhone(draft.phone);
+      if (phone === null) throw new CounterError("Enter a valid Indian mobile number.");
+      return merge(mapOrder(await rpc<OrderRow>("ppz_start", { p_draft: { ...draft, phone } })));
+    },
     async newEntry(confirmationId) {
       const state = await storage.newEntry(confirmationId);
       return { ...state, orders };
     },
     mutate: async (command) => merge(mapOrder(await rpc<OrderRow>("ppz_apply", { p_command: command }))),
     watch(onChange, onConnection) {
-      const channel = client.channel(`ppz-counter-${crypto.randomUUID()}`)
+      const channel = client.channel(`ppz-counter-${crypto.randomUUID()}`, {
+        config: { postgres_changes_options: { wait: true } },
+      })
         .on("postgres_changes", { event: "*", schema: "public", table: "ppz_orders" }, onChange)
         .on("system", {}, ({ extension, status }) => {
-          if (extension === "postgres_changes") onConnection(status === "ok");
+          if (extension === "postgres_changes" && status === "error") onConnection(false);
         })
         .subscribe((state) => {
-          if (state !== "SUBSCRIBED") onConnection(false);
+          onConnection(state === "SUBSCRIBED");
         });
       return () => { void client.removeChannel(channel); };
     },

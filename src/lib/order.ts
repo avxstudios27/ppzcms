@@ -1,5 +1,6 @@
 import { getActivity, getMachine } from "./catalog.ts";
 import { getBill, normalizePhone, packagePrice, sessionPrice, validAmount } from "./pricing.ts";
+import { addFood, demoMenu } from "./food.ts";
 import type { Draft, Order, Session } from "./counter-types.ts";
 
 export class CounterError extends Error {}
@@ -12,6 +13,9 @@ export function occupiedMachines(orders: Order[], _at?: number) {
 }
 
 export function createOrder(draft: Draft, existing: Order[], startedAt: number): Order {
+  let food;
+  try { food = addFood([], draft.food ?? [], demoMenu); }
+  catch (error) { throw new CounterError((error as Error).message); }
   const bill = getBill(draft);
   const phone = normalizePhone(draft.phone);
   if (phone === null) throw new CounterError("Enter a valid 10-digit Indian mobile number.");
@@ -60,6 +64,7 @@ export function createOrder(draft: Draft, existing: Order[], startedAt: number):
       sessions.push({
         id: crypto.randomUUID(),
         orderId: draft.id,
+        selectionId: selection.id,
         machineId,
         startsAt: startedAt,
         endedAt: null,
@@ -87,6 +92,7 @@ export function createOrder(draft: Draft, existing: Order[], startedAt: number):
     balancePaise: bill.due,
     startedAt,
     sessions,
+    food,
     payments: draft.payments.map((payment) => ({ ...payment, receivedAt: startedAt })),
   };
 }

@@ -55,7 +55,7 @@ function localState(page, patch) {
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const dialog = (page, name) => page.getByRole("dialog", { name });
 const bill = (page) => page.locator("#current-bill");
-const saved = (page) => page.getByText("All changes saved", { exact: true }).waitFor();
+const saved = (page) => page.getByText("Draft saved on this device", { exact: true }).waitFor();
 
 async function see(locator, expected) {
   await locator.filter({ hasText: expected }).waitFor({ state: "visible" });

@@ -38,7 +38,7 @@ export function NewEntry() {
         <p className="error-banner connection-delayed" role="status">Live updates delayed. This counter refreshes every 5 seconds.</p>
       )}
       {!counter.demo && counter.connection !== "connected" && counter.connection !== "polling" && (
-        <p className="error-banner" role="status">{counter.connection === "offline" ? "Offline" : counter.connection === "save failed" ? "Save failed" : "Reconnecting"} · Draft edits stay on this counter.</p>
+        <p className="error-banner" role="status">{counter.connection === "offline" ? "Offline" : "Reconnecting"} · Draft edits stay on this counter.</p>
       )}
       {counter.error && (
         <div className="error-banner" role="alert">

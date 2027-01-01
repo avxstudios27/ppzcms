@@ -1,6 +1,7 @@
 import { getActivity, getMachine } from "./catalog.ts";
 import type { FloorAction, Order, Session } from "./counter-types.ts";
-import { CounterError } from "./order.ts";
+import { addFood, demoMenu, validFoodQuantity } from "./food.ts";
+import { CounterError, createOrder, occupiedMachines } from "./order.ts";
 import { agreePrice, MAGGI_PAISE, tariffPrice, tokensPrice, validAmount, validMinutes } from "./pricing.ts";
 
 export const FIVE_MINUTES = 300_000;
@@ -55,10 +56,35 @@ export function extendSession(session: Session, minutes: number, now: number, pa
   };
 }
 
-export function applyFloorAction(order: Order, action: FloorAction, now: number): Order {
+export function applyFloorAction(order: Order, action: FloorAction, now: number, existing = [order]): Order {
   let sessions = order.sessions;
   let payments = order.payments;
   let draft = order.draft;
+  let food = order.food ?? [];
+  let refunds = order.refunds ?? [];
+  const paid = () => payments.reduce((sum, payment) => sum + payment.paise, 0) - refunds.reduce((sum, refund) => sum + refund.paise, 0);
+
+  function end(ids: string[]) {
+    const selected = new Set(ids);
+    if (!ids.length || selected.size !== ids.length || ids.some((id) => !sessions.some((session) => session.id === id && activeSession(session)))) {
+      throw new CounterError("One of these sessions has already ended. Review the current bill.");
+    }
+    sessions = sessions.map((session) => selected.has(session.id) ? { ...session, endedAt: now, updatedAt: now } : session);
+  }
+
+  function collect(received: typeof payments) {
+    if (received.length > 2 || new Set(received.map(({ method }) => method)).size !== received.length) {
+      throw new CounterError("Split payments require one Cash amount and one UPI amount.");
+    }
+    const ids = new Set(payments.map(({ id }) => id));
+    for (const payment of received) {
+      if (ids.has(payment.id) || !["Cash", "UPI"].includes(payment.method) || !validAmount(payment.paise) || payment.paise === 0) {
+        throw new CounterError("Enter a positive Cash or UPI payment that has not been recorded.");
+      }
+      ids.add(payment.id);
+    }
+    payments = [...payments, ...received.map((payment) => ({ ...payment, receivedAt: now }))];
+  }
 
   switch (action.kind) {
     case "extend": {
@@ -73,29 +99,68 @@ export function applyFloorAction(order: Order, action: FloorAction, now: number)
       });
       break;
     }
-    case "end": {
-      const ids = new Set(action.ids);
-      if (!ids.size || [...ids].some((id) => !sessions.some((session) => session.id === id && activeSession(session)))) {
-        throw new CounterError("One of these sessions has already ended. Review the current bill.");
+    case "end":
+      end(action.ids);
+      break;
+    case "finish":
+      collect(action.payments);
+      if (order.finalPaise > paid() && !action.collectLater) throw new CounterError("Collect the full balance or confirm collection later.");
+      end(action.ids);
+      break;
+    case "payment":
+      collect([action.payment]);
+      break;
+    case "payments":
+      if (action.payments.length !== 2) throw new CounterError("Split payments require one Cash amount and one UPI amount.");
+      collect(action.payments);
+      break;
+    case "food":
+      try { food = addFood(food, action.picks, demoMenu); }
+      catch (error) { throw new CounterError((error as Error).message); }
+      if (action.tokens) {
+        const old = draft.extras.tokens;
+        const added = tokensPrice(action.tokens.quantity, action.tokens.customPaise);
+        if (!action.tokens.quantity || added === null) throw new CounterError("Review the coin quantity and price.");
+        draft = { ...draft, extras: { ...draft.extras, tokens: {
+          quantity: old.quantity + action.tokens.quantity,
+          customPaise: (tokensPrice(old.quantity, old.customPaise) ?? 0) + added,
+        } } };
       }
-      sessions = sessions.map((session) => ids.has(session.id) ? { ...session, endedAt: now, updatedAt: now } : session);
+      break;
+    case "foodQuantity": {
+      const legacy = action.lineId === "legacy-maggi";
+      const line = food.find(({ id }) => id === action.lineId);
+      const old = legacy ? draft.extras.maggi : line?.quantity ?? 0;
+      if (!old || !validFoodQuantity(action.quantity) || (action.quantity < old && !action.reason.trim())) {
+        throw new CounterError("Review the food quantity and give a reason for removing an item.");
+      }
+      if (legacy) draft = { ...draft, extras: { ...draft.extras, maggi: action.quantity } };
+      else food = food.map((entry) => entry.id === action.lineId ? { ...entry, quantity: action.quantity } : entry);
       break;
     }
-    case "payment":
-    case "payments": {
-      const received = action.kind === "payment" ? [action.payment] : action.payments;
-      if (action.kind === "payments" && (received.length !== 2 || new Set(received.map(({ method }) => method)).size !== 2)) {
-        throw new CounterError("Split payments require one Cash amount and one UPI amount.");
+    case "game": {
+      if (action.replaceId) end([action.replaceId]);
+      const others = existing.filter(({ id }) => id !== order.id);
+      const add = { ...draft, selections: [action.selection], extras: { maggi: 0, tokens: { quantity: 0 } }, food: [], payments: [], override: null };
+      if (action.selection.machines.some(({ machineId }) => occupiedMachines([...others, { ...order, sessions }]).has(machineId))) {
+        throw new CounterError("This machine is already occupied. Choose an available machine.");
       }
-      const paymentIds = new Set(payments.map(({ id }) => id));
-      for (const payment of received) {
-        if (paymentIds.has(payment.id)) throw new CounterError("This payment was already recorded.");
-        if ((payment.method !== "Cash" && payment.method !== "UPI") || !validAmount(payment.paise) || payment.paise === 0) {
-          throw new CounterError("Enter a positive Cash or UPI payment.");
-        }
-        paymentIds.add(payment.id);
+      const created = createOrder(add, [], now);
+      sessions = [...sessions, ...created.sessions];
+      draft = { ...draft, selections: [...draft.selections, action.selection] };
+      break;
+    }
+    case "price":
+      if (!validAmount(action.finalPaise) || !action.reason.trim()) throw new CounterError("Enter the agreed total and a reason.");
+      draft = { ...draft, override: agreePrice(order.calculatedPaise, action.finalPaise) };
+      break;
+    case "refund": {
+      const payment = payments.find(({ id }) => id === action.paymentId);
+      const past = refunds.filter(({ paymentId }) => paymentId === action.paymentId).reduce((sum, item) => sum + item.paise, 0);
+      if (!payment || !action.reason.trim() || !validAmount(action.paise) || !action.paise || action.paise + past > payment.paise) {
+        throw new CounterError("Enter a refund within the amount still refundable and provide a reason.");
       }
-      payments = [...payments, ...received.map((payment) => ({ ...payment, receivedAt: now }))];
+      refunds = [...refunds, { ...action, id: crypto.randomUUID(), receivedAt: now }];
       break;
     }
     case "extras":
@@ -107,9 +172,9 @@ export function applyFloorAction(order: Order, action: FloorAction, now: number)
   const maggi = draft.extras.maggi * MAGGI_PAISE;
   if (tokens === null || !validAmount(maggi)) throw new CounterError("Review the quantity and price of food and coins.");
   const controllers = draft.selections.reduce((sum, selection) => sum + selection.controllers.paise, 0);
-  const calculatedPaise = sessions.reduce((sum, session) => sum + session.paise, maggi + tokens + controllers);
+  const calculatedPaise = sessions.reduce((sum, session) => sum + session.paise, maggi + tokens + controllers + food.reduce((sum, line) => sum + line.quantity * line.unitPaise, 0));
   const finalPaise = calculatedPaise + (draft.override?.adjustmentPaise ?? 0);
-  const balancePaise = finalPaise - payments.reduce((sum, payment) => sum + payment.paise, 0);
+  const balancePaise = finalPaise - paid();
   if (!validAmount(calculatedPaise) || !validAmount(finalPaise) || balancePaise < 0) {
     throw new CounterError("The revised bill must cover the payments already received.");
   }
@@ -123,12 +188,14 @@ export function applyFloorAction(order: Order, action: FloorAction, now: number)
       selections: draft.selections.map((selection) => ({
         ...selection,
         machines: selection.machines.map((choice) => ({
-          ...choice, time: sessions.find(({ machineId }) => machineId === choice.machineId)?.time ?? choice.time,
+          ...choice, time: sessions.find(({ machineId, selectionId }) => machineId === choice.machineId && (!selectionId || selectionId === selection.id))?.time ?? choice.time,
         })),
       })),
     },
     payments,
     sessions,
+    food,
+    refunds,
     calculatedPaise,
     finalPaise,
     balancePaise,

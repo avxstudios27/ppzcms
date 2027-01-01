@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Order } from "@/lib/counter-types";
 import { indiaTime, machineName } from "@/lib/floor";
@@ -56,6 +56,7 @@ function readPreferences(): SoundPreferences {
 
 export function NotificationProvider({ orders, demo, ready, children }: { orders: Order[]; demo: boolean; ready: boolean; children: ReactNode }) {
   const router = useRouter();
+  const path = usePathname();
   const scope = demo ? "demo" : "staff";
   const channel = useRef<BroadcastChannel | null>(null);
   const context = useRef<AudioContext | null>(null);
@@ -72,7 +73,7 @@ export function NotificationProvider({ orders, demo, ready, children }: { orders
 
   function openSession(item: SessionRequest) {
     setRequest(item);
-    router.push("/live-floor/", { scroll: false });
+    if (path !== "/" && path.replace(/\/$/, "") !== "/live-floor") router.push("/live-floor/", { scroll: false });
   }
 
   useEffect(() => {

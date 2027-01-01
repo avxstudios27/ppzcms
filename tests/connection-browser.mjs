@@ -19,13 +19,28 @@ export async function runConnectionBrowser(browser, base) {
   };
   let dropped = 0;
   let writes = 0;
+  let liveAvailable = false;
+  let waitingForConfirmation = false;
   let databaseReady = true;
   let orders = [];
 
   page.on("pageerror", (error) => browserErrors.push(error.message));
   await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:54555\//, (socket) => {
-    dropped++;
-    socket.close({ code: 1001, reason: "Fixture live connection closed" });
+    if (!liveAvailable) {
+      dropped++;
+      socket.close({ code: 1001, reason: "Fixture live connection closed" });
+      return;
+    }
+    socket.onMessage((wire) => {
+      const [joinRef, messageRef, topic, event, payload] = JSON.parse(wire);
+      if (event === "phx_join") {
+        waitingForConfirmation = payload.config.postgres_changes_options?.wait === true;
+        const sources = payload.config.postgres_changes.map((source, index) => ({ ...source, id: index + 1 }));
+        socket.send(JSON.stringify([joinRef, messageRef, topic, "phx_reply", { status: "ok", response: { postgres_changes: sources } }]));
+      } else if (event === "heartbeat") {
+        socket.send(JSON.stringify([joinRef, messageRef, topic, "phx_reply", { status: "ok", response: {} }]));
+      }
+    });
   });
   await context.route(`${fixtureOrigin}/**`, async (route) => {
     const request = route.request();
@@ -93,7 +108,12 @@ export async function runConnectionBrowser(browser, base) {
   await page.getByRole("button", { name: "Start 1 session" }).click();
   await page.getByRole("heading", { name: "Order #1001 saved" }).waitFor();
   assert.equal(writes, 1);
+  liveAvailable = true;
+  await page.goto(`${base}/live-floor/`);
+  await page.getByText("Connected", { exact: true }).waitFor();
+  assert.equal(waitingForConfirmation, true);
+  await page.getByRole("article", { name: "PS5 · 01" }).getByText("Playing", { exact: true }).waitFor();
   assert.deepEqual(browserErrors, []);
   await context.close();
-  console.log("Passed Realtime failure fallback, database-offline draft protection, and successful retry over authenticated HTTPS.");
+  console.log("Passed Realtime failure fallback, database-offline draft protection, and successful retry over authenticated REST, and confirmed Realtime reconnection.");
 }

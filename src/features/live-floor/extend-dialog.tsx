@@ -1,27 +1,25 @@
 import { useRef, useState, type FormEvent } from "react";
-import { Dialog } from "@/components/portal/dialog";
 import type { FloorAction, Order } from "@/lib/counter-types";
 import { getActivity, getMachine } from "@/lib/catalog";
 import { activeSession, applyFloorAction, indiaTime, machineName, timeLeft } from "@/lib/floor";
-import { useFloorClock } from "@/lib/floor-clock";
+import { floorNow } from "@/lib/floor-clock";
 import { amountInput, durationLabel, money, parseAmount, tariffPrice, validMinutes } from "@/lib/pricing";
-import { OrderSummary } from "./order-summary";
+import { DrawerFooter } from "./drawer-controls";
 import { Field, MoneyInput, WholeInput } from "@/features/new-entry/fields";
 
 type PriceInput = { amount: string; reason: string };
 type Extend = Extract<FloorAction, { kind: "extend" }>;
 
-export function ExtendDialog({ order, initial, onClose, onApply, onExtras }: {
+export function ExtendForm({ order, initial, onClose, onApply }: {
   order: Order;
   initial: string[];
   onClose: () => void;
-  onExtras: () => void;
   onApply: (action: FloorAction) => Promise<string | void>;
 }) {
-  const now = useFloorClock();
+  const now = floorNow();
   const active = order.sessions.filter(activeSession);
   const [ids, setIds] = useState(initial.length ? initial : active.slice(0, 1).map(({ id }) => id));
-  const [minutes, setMinutes] = useState("30");
+  const [minutes, setMinutes] = useState(() => initial.length > 0 && active.filter(({ id }) => initial.includes(id)).every(({ machineId }) => getMachine(machineId)?.activityId === "air-hockey") ? "15" : "30");
   const [custom, setCustom] = useState(false);
   const [inputs, setInputs] = useState<Record<string, PriceInput>>(() => Object.fromEntries(
     order.sessions.filter(({ time }) => time.manual).map(({ id, time }) => [id, { amount: "", reason: time.manual?.reason ?? "" }]),
@@ -79,14 +77,12 @@ export function ExtendDialog({ order, initial, onClose, onApply, onExtras }: {
   }
 
   return (
-    <Dialog orderId={order.id} title="Manage session" onClose={busy ? () => {} : onClose} className="floor-workspace-dialog">
-      <div className="dialog-body floor-workspace-grid">
-      <OrderSummary order={order} highlighted={ids} onSelect={busy ? undefined : (id) => setIds([id])} onExtras={busy ? undefined : onExtras} />
-      <form className="floor-workspace-panel scoped-form" onSubmit={submit} noValidate>
+      <form className="drawer-content drawer-fields" onSubmit={submit} noValidate>
         <h3>{chosen.length === 1 ? `Extend ${machineName(chosen[0].machineId)}` : "Extend sessions"}</h3>
         <p className="muted">{chosen.length === 1 ? "Only this machine will change." : "Review the updated time and charge for each machine."}</p>
         <fieldset disabled={busy} className="scoped-form">
           <legend className="field-label">Machines to extend</legend>
+          {active.length > 1 && <button className="text-button" type="button" onClick={() => setIds(active.map(({ id }) => id))}>Select all</button>}
           <div className="flex flex-wrap gap-3">
             {active.map((session) => <label className="flex items-center gap-2" key={session.id}>
               <input type="checkbox" checked={ids.includes(session.id)} onChange={(event) =>
@@ -145,12 +141,10 @@ export function ExtendDialog({ order, initial, onClose, onApply, onExtras }: {
           <div className="bill-row"><dt>Outstanding balance</dt><dd>{money(preview.balancePaise)}</dd></div>
         </dl>}
         {error && <p className="field-error" role="alert">{error}</p>}
-        <div className="dialog-actions">
+        <DrawerFooter>
           <button className="outline-button" type="button" disabled={busy} onClick={onClose}>Cancel</button>
           <button className="primary-button" type="submit" disabled={busy}>{busy ? "Saving…" : chosen.length > 1 ? "Extend sessions" : "Extend session"}</button>
-        </div>
+        </DrawerFooter>
       </form>
-      </div>
-    </Dialog>
   );
 }

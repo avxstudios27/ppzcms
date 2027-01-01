@@ -1,3 +1,4 @@
+import { usePortalCounter } from "@/components/portal/portal-context";
 import { getActivity, getMachine } from "@/lib/catalog";
 import type { ActivitySelection, Draft } from "@/lib/counter-types";
 import { durationLabel, getBill, money, selectionPrice, sessionPrice } from "@/lib/pricing";
@@ -25,6 +26,7 @@ export function BillLines({ draft, locked, onRemove, onEdit }: {
   onRemove: (selectionId: string, machineId: string) => void;
   onEdit: (selectionId: string) => void;
 }) {
+  const { menu } = usePortalCounter();
   const groups = draft.selections.filter(({ machines }) => machines.length);
   const bill = getBill(draft);
 
@@ -64,8 +66,9 @@ export function BillLines({ draft, locked, onRemove, onEdit }: {
           </ul>
         </section>
       ))}
-      {(draft.extras.maggi > 0 || draft.extras.tokens.quantity > 0) && (
+      {(draft.extras.maggi > 0 || draft.extras.tokens.quantity > 0 || Boolean(draft.food?.length)) && (
         <ul className="extras-lines">
+          {draft.food?.map((line) => <li key={line.productId} className="bill-row"><span>{menu.find(({ id }) => id === line.productId)?.name ?? line.productId} × {line.quantity}</span><span>{money(line.unitPaise * line.quantity)}</span></li>)}
           {draft.extras.maggi > 0 && <li className="bill-row"><span>Maggi × {draft.extras.maggi}</span><span>{money(bill.maggi)}</span></li>}
           {draft.extras.tokens.quantity > 0 && <li className="bill-row"><span>Arcade tokens × {draft.extras.tokens.quantity}</span><span>{money(bill.tokens)}</span></li>}
         </ul>

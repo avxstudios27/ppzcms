@@ -116,7 +116,86 @@ try {
   assert.equal(splitOrder.balance_paise, 6000);
   assert.equal((await rpc("ppz_apply", split)).payments.length, 2);
 
-  console.log("Passed PostgreSQL migrations, RLS and grants, authorized staff writes, atomic start, active-machine exclusion, extension pricing, order versions, and payment idempotency.");
+  const menu = (await rpc("ppz_snapshot")).menu;
+  assert.deepEqual(menu, [{ id: "maggi", name: "Maggi", unitPaise: 5000 }]);
+  await assert.rejects(db.query("select cost_paise from public.ppz_menu_products"), /permission denied/);
+  await assert.rejects(db.query("select * from public.ppz_food_costs($1::uuid)", [single.id]), /Owner access/);
+
+  const pick = (quantity, unitPaise = 5000) => ({ productId: "maggi", quantity, unitPaise });
+  const adding = command(splitOrder, { kind: "food", picks: [pick(2)] });
+  single = await rpc("ppz_apply", adding);
+  assert.equal(single.final_paise, 22_000);
+  assert.equal((await rpc("ppz_apply", adding)).food[0].quantity, 2);
+  const line = single.food[0];
+  assert.deepEqual(Object.keys(line).sort(), ["id", "name", "productId", "quantity", "unitPaise"]);
+  await assert.rejects(rpc("ppz_apply", command(single, { kind: "foodQuantity", lineId: line.id, quantity: 1, reason: "" })), /give a reason/);
+  single = await rpc("ppz_apply", command(single, { kind: "foodQuantity", lineId: line.id, quantity: 1, reason: "Customer cancelled" }));
+  assert.equal(single.final_paise, 17_000);
+
+  await db.exec("reset role");
+  const { rows: audit } = await db.query("select old_quantity, new_quantity, old_paise, new_paise, reason, actor_id from public.ppz_food_adjustments where line_id = $1 order by id", [line.id]);
+  assert.deepEqual(audit.map((event) => [Number(event.old_quantity), Number(event.new_quantity), Number(event.old_paise), Number(event.new_paise), event.reason, event.actor_id]), [
+    [0, 2, 0, 10_000, "Added to bill", second], [2, 1, 10_000, 5000, "Customer cancelled", second],
+  ]);
+  await db.query("update public.ppz_menu_products set sell_paise=5500, cost_paise=2500 where id='maggi'");
+  await db.query("update public.ppz_staff_profiles set is_owner=true where user_id=$1", [first]);
+  await role("authenticated", second);
+  await assert.rejects(rpc("ppz_apply", command(single, { kind: "food", picks: [pick(1)] })), /menu changed/);
+  single = await rpc("ppz_apply", command(single, { kind: "food", picks: [pick(1, 5500)] }));
+  assert.equal(single.final_paise, 22_500);
+  assert.equal(single.food.length, 2);
+  await role("authenticated", first);
+  const { rows: costs } = await db.query("select * from public.ppz_food_costs($1::uuid) order by sell_paise", [single.id]);
+  assert.deepEqual(costs.map(({ sell_paise, cost_paise, selling_total_paise, cost_total_paise }) =>
+    [Number(sell_paise), Number(cost_paise), Number(selling_total_paise), Number(cost_total_paise)]),
+  [[5000, 2000, 5000, 2000], [5500, 2500, 5500, 2500]]);
+  assert.ok(costs.every(({ recorded_at }) => Number.isFinite(Date.parse(recorded_at))));
+  await role("authenticated", second);
+
+  const replace = (machineId, activityId) => ({
+    kind: "game", replaceId: singleId, selection: {
+      id: randomUUID(), activityId, controllers: { quantity: 0, paise: 0 },
+      machines: [{ machineId, time: { minutes: 30 } }],
+    },
+  });
+  await assert.rejects(rpc("ppz_apply", command(single, replace("ps5-02", "ps5"))), /already occupied/);
+  assert.equal((await rpc("ppz_snapshot")).orders.find(({ id }) => id === single.id).sessions[0].ended_at, null);
+  single = await rpc("ppz_apply", command(single, replace("pool-01", "pool")));
+  assert.equal(single.final_paise, 35_500);
+  assert.equal(single.customer.name, "Database fixture");
+  assert.ok(single.sessions.find(({ id }) => id === singleId).ended_at);
+  const poolId = single.sessions.find(({ machine_id }) => machine_id === "pool-01").id;
+  const insufficient = command(single, { kind: "finish", ids: [poolId], collectLater: false, payments: [{ id: randomUUID(), method: "UPI", paise: 50 }] });
+  await assert.rejects(rpc("ppz_apply", insufficient), /Collect the full balance/);
+  assert.equal((await rpc("ppz_snapshot")).orders.find(({ id }) => id === single.id).payments.length, 2);
+  const checkout = command(single, { kind: "finish", ids: [poolId], collectLater: false, payments: [
+    { id: randomUUID(), method: "Cash", paise: 20_000 }, { id: randomUUID(), method: "UPI", paise: 9500 },
+  ] });
+  single = await rpc("ppz_apply", checkout);
+  assert.equal(single.balance_paise, 0);
+  assert.ok(single.sessions.every(({ ended_at }) => ended_at));
+  assert.equal((await rpc("ppz_apply", checkout)).payments.length, 4);
+
+  const remove = (current) => command(current, { kind: "foodQuantity", lineId: line.id, quantity: 0, reason: "Customer cancelled" });
+  await assert.rejects(rpc("ppz_apply", remove(single)), /cover payments/);
+  const refund = command(single, { kind: "refund", paymentId: checkout.action.payments[0].id, paise: 5000, reason: "Returned in cash" });
+  single = await rpc("ppz_apply", refund);
+  assert.equal(single.balance_paise, 5000);
+  assert.equal((await rpc("ppz_apply", refund)).refunds.length, 1);
+  single = await rpc("ppz_apply", remove(single));
+  assert.equal(single.balance_paise, 0);
+
+  const sale = { ...draft([]), selections: [], food: [pick(1, 5500)], extras: { maggi: 0, tokens: { quantity: 3 } } };
+  const saleOrder = await rpc("ppz_start", sale);
+  assert.equal(saleOrder.sessions.length, 0);
+  assert.equal(saleOrder.final_paise, 6500);
+  let attached = await rpc("ppz_apply", command(order, { kind: "food", picks: [], tokens: { quantity: 3 } }));
+  assert.equal(attached.final_paise, 90_000);
+  attached = await rpc("ppz_apply", command(attached, { kind: "finish", ids: attached.sessions.filter(({ ended_at }) => !ended_at).map(({ id }) => id), payments: [], collectLater: true }));
+  assert.equal(attached.balance_paise, 70_000);
+  assert.ok(attached.sessions.every(({ ended_at }) => ended_at));
+
+  console.log("Passed PostgreSQL migrations, RLS and grants, authorized staff writes, atomic start, active-machine exclusion, historical food costs, audited corrections, atomic game switching, checkout, refunds, Quick Sale, order versions, and payment idempotency.");
 } finally {
   await db.close();
 }

@@ -1,6 +1,6 @@
 # PowerPlay Zone · Counter portal
 
-Live floor opens at `/` and `/live-floor/`. New entry is at `/new-entry/`. Authorized staff sign in with email and password.
+Live Floor is the counter workspace at `/` and `/live-floor/`. Click a machine to start or manage a session. The sidebar and floor header both open Quick Sale. The original entry form remains at `/new-entry/` for bookmarks and existing drafts. Authorized staff sign in with email and password.
 
 ## Run locally
 
@@ -15,7 +15,7 @@ A loopback-only demo uses its own browser profile data and exercises both workfl
 
 ## Supabase setup
 
-1. In a Supabase test project, apply [the schema migration](supabase/migrations/202612310001_live_floor_schema.sql) and then [the operations migration](supabase/migrations/202612310002_live_floor_operations.sql). Run each file in SQL Editor, or use `supabase db push` from a linked project after reviewing the migration history. The schema seeds the 12 physical machines and the five timed tariffs.
+1. In the Supabase project, open **SQL Editor → New query**. If Milestone 02 is already active, paste the complete [interactive counter migration](supabase/migrations/202612310003_interactive_counter.sql) and run it once. For a fresh test project, apply [the schema migration](supabase/migrations/202612310001_live_floor_schema.sql), [the operations migration](supabase/migrations/202612310002_live_floor_operations.sql), and the interactive counter migration in that order. If the project already tracks these migrations through the Supabase CLI, use `supabase db push` for the pending migration. Apply the new migration before publishing the updated static assets.
 2. In **Authentication → Providers**, enable email/password and disable public email signups. In **Authentication → Users**, create the first staff account with a unique password. Confirm its email using the admin workflow and copy its Auth user UUID.
 3. In SQL Editor, authorize the account. Replace the placeholder with the Auth user UUID.
 
@@ -27,7 +27,16 @@ A loopback-only demo uses its own browser profile data and exercises both workfl
    A database administrator can revoke counter access by setting that profile’s `active` field to `false`. The browser cannot grant itself staff access.
 4. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env.local` and the Workers build environment. Use the public `sb_publishable_` key. Keep admin keys in the Supabase administrative environment.
 5. In **Database → Publications**, verify that `public.ppz_orders` belongs to `supabase_realtime`. The schema migration adds the table when the publication already exists. The browser listens for changes to order revisions and fetches a staff-authorized snapshot after changes and reconnects.
-6. Start the app and sign in at `/login/`. In the test project, use separate staff profiles on two devices to verify machine availability, a session extension, payment, sign-out, and reconnect. Run these checks before applying the migrations to the café’s project.
+6. Use **Table Editor → public → ppz_menu_products** as a database administrator to manage products. The migration seeds Maggi at `sell_paise = 5000` and `cost_paise = 2000`. Enter other confirmed products with a stable lowercase ID, name, selling price and cost in paise. Set `enabled = false` to hide a product from new sales. Existing food lines keep their original prices and costs.
+7. If a staff account should also have historical food-cost access, run the following in SQL Editor with its Auth user UUID. The staff dashboard exposes selling prices. The owner-only `ppz_food_costs` function exposes stored unit costs to the authorized owner.
+
+   ```sql
+   update public.ppz_staff_profiles
+   set is_owner = true
+   where user_id = '<OWNER_AUTH_USER_UUID>';
+   ```
+
+8. In a test project, sign in on two devices with separate active staff users. Verify that both see changes to occupancy, both refresh after reconnecting, and only the first confirmed start can reserve a machine.
 
 [Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security) and authorized RPCs protect operational data. A partial unique index reserves each machine until play is explicitly ended. Order creation, extensions, payments, and session endings are transactional. Staff drafts remain in browser storage per signed-in account. Committed records live in PostgreSQL.
 
@@ -49,9 +58,9 @@ PPZ_CHECK_AUTH=1 npm run test:browser
 npx wrangler deploy --dry-run
 ```
 
-If the Realtime channel drops while authenticated Supabase requests still work, the counter refreshes every five seconds in the active tab and keeps order writes on the database. If Supabase requests fail, staff can continue editing the local draft while order writes pause.
+Connected means Supabase has acknowledged the Postgres Changes subscription and the counter has a current snapshot. If only Realtime drops, **Reconnecting** shows while the active tab refreshes every five seconds. If Supabase stops returning snapshots, the counter keeps timers and draft editing available and pauses financial writes until it can refresh again.
 
-The browser suite serves `out/` on loopback. It uses installed Chrome on macOS and Playwright Chromium on other platforms. Install Chromium with `npx playwright install chromium` if needed. Each test profile is isolated. New entry’s existing screenshots and the nine requested Live Floor captures and a split Checkout capture are written to `test-results/`. The Live Floor fixtures advance the JavaScript clock and exercise refresh, warning, expiry, and wake without waiting in real time. Run only those fixtures with `PPZ_FLOOR_ONLY=1 npm run test:browser` after a demo build.
+The browser suite serves `out/` on loopback. It uses installed Chrome on macOS and Playwright Chromium on other platforms. Install Chromium with `npx playwright install chromium` if needed. Each test profile is isolated. New entry’s existing screenshots and 11 Live Floor and drawer captures are written to `test-results/`. The Live Floor fixtures advance the JavaScript clock and exercise refresh, warning, expiry, and wake without waiting in real time. Run only those fixtures with `PPZ_FLOOR_ONLY=1 npm run test:browser` after a demo build.
 
 To run the database checks against an isolated, in-memory PostgreSQL instance, install PGlite outside this repository and point the test runner at its module:
 
@@ -64,16 +73,28 @@ PPZ_PGLITE_MODULE=/tmp/ppz-postgres-check/node_modules/@electric-sql/pglite/dist
 
 Open **Enable sound** on Live floor, choose a volume, and select **Test sound**. The five-minute chime can be disabled separately. Desktop notifications have a separate permission prompt in the same dialog and work only while the browser can run the portal. The in-app panel remains available when desktop permission is denied. On wake or tab focus the portal reconciles elapsed deadlines.
 
-The browser fixtures simulate a three-machine order at 4:30 PM IST, jump to the warning thresholds and expiry, and then extend it. Expiry leaves the machine occupied until **End play**. Payment and release are separate actions.
+The browser fixtures simulate expiry across tabs, including an alert over another customer’s food drawer. Expired machines stay occupied until the front desk confirms checkout or switches the machine on the same bill.
+
+### Verify a customer visit
+
+1. In a test project, start PS5 01 for 30 minutes. The bill starts at ₹70. Add two Maggi to that bill and check ₹170. Remove one with a reason and check ₹120.
+2. Extend 30 minutes and verify ₹170 total. Record ₹50 UPI, then ₹120 cash. The bill should move from Partially paid to Paid. Add one Maggi and check ₹50 due.
+3. Open **End play & checkout**. Confirm ₹50 received to release the machine and close the balance, or choose **End play, collect later** and verify that the bill remains under Outstanding bills.
+4. Start three PS5s for two hours. The shared bill should be ₹720. Two Maggi bring it to ₹820. Extending PS5 02 alone by 30 minutes brings it to ₹890. Use **Add game** to add Pool or switch from an active machine on the same bill.
+5. Open Quick Sale from the sidebar and sell six coins for ₹20. Test a food-only sale and attach a sale to an existing bill through **Charge to**. Check Recent Payments for the amount of each transaction and the current bill status.
+
+In Supabase **Table Editor**, committed orders appear in `ppz_orders`, customers in `ppz_customers`, machine history in `ppz_sessions`, payments in `ppz_payments`, refunds in `ppz_refunds`, and food items and changes in `ppz_food_lines` and `ppz_food_adjustments`. Use `order_id` to find related rows. Older food and arcade entries are in `ppz_order_items`.
 
 ## Cloudflare Workers Static Assets
 
 Workers serves the Next.js static export from `out/`. With the repository root as the Workers Builds root directory, use `npm run build` as the build command and `npx wrangler deploy --config wrangler.jsonc` as the deploy command.
 
-## Milestone 02 implementation files
+## Milestone 03 files
 
-- Routes and styles in `src/app/page.tsx`, `layout.tsx`, `live-floor/page.tsx`, `login/page.tsx`, `new-entry/page.tsx`, and `live-floor.css`.
-- Shared shell and authentication in `src/components/portal/portal-app.tsx`, `portal-context.tsx`, `sidebar.tsx`, `top-bar.tsx`, `portal-shell.tsx`, `dialog.tsx`, and `load-artwork.ts`.
-- Workflows in `src/features/live-floor/`, `src/features/notifications/`, and the New entry `new-entry.tsx`, `extra-dialogs.tsx`, and `use-counter.ts`.
-- Shared data and business rules in `src/lib/supabase/`, `browser-counter.ts`, `counter-types.ts`, `catalog.ts` (reused), `floor.ts`, `floor-clock.ts`, `order.ts`, and `pricing.ts`.
-- PostgreSQL schema and operations in `supabase/migrations/`. Validation in `tests/live-floor.test.ts`, `tests/floor-browser.mjs`, `tests/database.mjs`, `tests/pricing.test.ts`, and `tests/browser.mjs`.
+- New drawer components: `src/features/live-floor/drawer-controls.tsx`, `entry-drawer.tsx`, and `manage-drawer.tsx`.
+- Updated floor and shell: `src/app/live-floor.css`, `src/features/live-floor/live-floor.tsx`, `machine-card.tsx`, `extend-dialog.tsx`, and `src/components/portal/dialog.tsx`, `portal-app.tsx`, `portal-context.tsx`, and `sidebar.tsx`.
+- Replaced the former `checkout-dialog.tsx`, `order-dialog.tsx`, and `order-summary.tsx` with drawer views.
+- Updated drafts and alerts: `src/features/new-entry/bill-lines.tsx`, `new-entry.tsx`, `use-counter.ts`, and `src/features/notifications/notification-ui.tsx` and `provider.tsx`.
+- Data and pricing: new `src/lib/food.ts`, updated `browser-counter.ts`, `counter-types.ts`, `floor.ts`, `order.ts`, `pricing.ts`, and `supabase/counter.ts`.
+- Database: `supabase/migrations/202612310003_interactive_counter.sql`.
+- Verification: `tests/browser.mjs`, `tests/connection-browser.mjs`, `tests/database.mjs`, and `tests/floor-browser.mjs`.

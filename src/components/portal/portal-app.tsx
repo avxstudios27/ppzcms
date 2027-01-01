@@ -104,8 +104,9 @@ function CounterApp({ repository, demo, children, onSignOut, message }: PortalCh
 }) {
   const counter = useCounter(repository, demo);
   const [openFood, setOpenFood] = useState(false);
+  const [quickSale, setQuickSale] = useState(false);
   return (
-    <CounterProvider value={{ ...counter, openFood, setOpenFood }}>
+    <CounterProvider value={{ ...counter, openFood, setOpenFood, quickSale, setQuickSale }}>
       <NotificationProvider orders={counter.orders} demo={demo} ready={Boolean(counter.draft)}>
         <PortalShell saveState={counter.saveState} orders={counter.orders} onSignOut={onSignOut} demo={demo}>
           {message && <p className="error-banner" role="alert">{message}</p>}

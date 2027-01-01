@@ -6,7 +6,7 @@ const minute = 60_000;
 const desktop = { viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 };
 const button = (context, name) => context.getByRole("button", { name, exact: true });
 const card = (page, name) => page.getByRole("article", { name, exact: true });
-const modal = (page, name) => page.getByRole("dialog", { name, exact: true });
+const modal = (page) => page.locator("dialog.counter-drawer[open]");
 
 async function toTime(page, at) {
   await page.clock.setFixedTime(new Date(at));
@@ -19,7 +19,17 @@ async function shot(page, name) {
 }
 
 async function seeText(context, content) {
-  await context.getByText(content, { exact: true }).first().waitFor({ state: "visible" });
+  await context.getByText(content, { exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
+}
+
+async function amount(page, label, value) {
+  const row = modal(page).locator(".drawer-row").filter({ visible: true, has: page.getByText(label, { exact: true }) });
+  await seeText(row, value);
+}
+
+async function close(page) {
+  await page.keyboard.press("Escape");
+  await modal(page).waitFor({ state: "hidden" });
 }
 
 async function setup(context) {
@@ -36,141 +46,115 @@ async function setup(context) {
 
 async function sound(page) {
   await button(page, "Enable sound").click();
-  const settings = modal(page, "Notification sound");
+  const settings = page.getByRole("dialog", { name: "Notification sound" });
   await settings.getByRole("checkbox", { name: "Sound on", exact: true }).check();
   await seeText(settings, "Desktop notifications are blocked. In-app alerts are still available.");
   await button(settings, "Close dialog").click();
   await button(page, "Sound on").waitFor();
 }
 
-async function record(page, amount, method) {
-  await button(page, "Record payment").click();
-  const dialog = modal(page, "Checkout");
-  if (method !== "Cash") await button(dialog, method).click();
-  await dialog.getByLabel(`${method} received (₹)`).fill(amount);
-  await button(dialog, `Confirm payment · ₹${amount}`).click();
+async function manage(page, machine) {
+  await button(card(page, machine), `Manage ${machine}`).click({ position: { x: 17, y: 17 } });
+  await modal(page).getByRole("heading", { name: "Manage session", exact: true }).waitFor();
+}
+
+async function food(page, units, screenshot) {
+  await button(modal(page), "+ Add food").click();
+  for (let index = 0; index < units; index++) await button(modal(page), "Add one Maggi").click();
+  await amount(page, "Food subtotal", `₹${units * 50}`);
+  if (screenshot) await shot(page, screenshot);
+}
+
+async function record(page, amount, method, screenshot) {
+  await button(modal(page), "Add payment").click();
+  if (method !== "Cash") await button(modal(page), method).click();
+  await modal(page).getByLabel("Amount received (₹)").fill(amount);
+  if (screenshot) await shot(page, screenshot);
+  await modal(page).evaluate((drawer, label) => {
+    const target = [...drawer.querySelectorAll("button")].find((item) => item.textContent === label && item.getClientRects().length > 0);
+    target.click();
+    target.click();
+  }, `Confirm ₹${amount} received`);
 }
 
 async function runSingle(browser, base) {
   const context = await browser.newContext(desktop);
   const page = await context.newPage();
-  await toTime(page, start);
-  await page.goto(base);
-  await seeText(page, "7 available");
-  await page.locator(".floor-grid article").last().waitFor();
-  assert.equal(await page.locator(".floor-grid article").count(), 8);
-  assert.equal(await page.getByRole("link", { name: "Live floor" }).getAttribute("aria-current"), "page");
-  await shot(page, "01-empty");
-
-  await button(card(page, "PS5 · 01"), "Start session").click();
-  await page.waitForURL("**/new-entry/");
-  assert.equal(await button(page, "PS5 · 01").getAttribute("aria-pressed"), "true");
-  await page.getByLabel("Customer name").fill("Fixture guest");
-  await page.getByRole("link", { name: "Live floor" }).click();
-  await button(card(page, "PS5 · 02"), "Start session").click();
-  await seeText(modal(page, "New entry draft"), "There’s an unfinished entry. Add PS5 · 02 to that draft or open it as it is.");
-  await button(page, "Add to current draft").click();
-  await page.waitForURL("**/new-entry/");
-  assert.equal(await page.getByLabel("Customer name").inputValue(), "Fixture guest");
-  assert.equal(await button(page, "PS5 · 02").getAttribute("aria-pressed"), "true");
-  await button(page, "PS5 · 02").click();
-  await button(page, "Start 1 session").click();
-  await seeText(page, "Order #1001 saved");
-
-  await page.getByRole("link", { name: "Live floor" }).click();
-  await seeText(card(page, "PS5 · 01"), "00:30:00");
-  await shot(page, "02-active");
-  await button(card(page, "PS5 · 01"), "Extend").click();
-  await seeText(modal(page, "Manage session"), "₹50");
-  await seeText(modal(page, "Manage session"), "₹120");
-  await shot(page, "07-extend");
-  await button(page, "Extend session").click();
-  await seeText(modal(page, "Bill #1001"), "1 hour");
-  await button(page, "Close dialog").click();
-  await seeText(card(page, "PS5 · 01"), "01:00:00");
-  await context.close();
-}
-
-async function runGroup(browser, base) {
-  const context = await browser.newContext(desktop);
-  await setup(context);
-  const page = await context.newPage();
   const runtimeErrors = [];
   page.on("pageerror", (error) => runtimeErrors.push(error.message));
   await toTime(page, start);
-  await page.goto(`${base}/new-entry/`);
-  await page.getByLabel("Customer name").fill("Fixture group");
-  for (const number of ["01", "02", "03"]) await button(page, `PS5 · ${number}`).click();
-  await button(page, "2 hours").click();
-  await button(page, "Start 3 sessions").click();
-  await seeText(page, "Order #1001 saved");
-  await page.getByRole("link", { name: "Live floor" }).click();
-  await seeText(page, "3 playing");
-  await shot(page, "03-group");
+  await page.goto(base);
+  await seeText(page, "7 available");
+  assert.equal(await page.locator(".floor-grid article").count(), 8);
+  assert.equal(await page.locator(".sidebar").getByRole("link", { name: "New entry" }).count(), 0);
+  await shot(page, "01-updated");
+  const startCard = button(card(page, "PS5 · 01"), "Start PS5 · 01");
+  await startCard.focus();
+  await startCard.press("Enter");
+  await amount(page, "Total", "₹70");
+  await modal(page).getByLabel(/Customer name/).fill("Fixture guest");
+  await shot(page, "02-start");
+  await close(page);
+  assert.equal(await startCard.evaluate((node) => node === document.activeElement), true);
+  await startCard.click();
+  assert.equal(await modal(page).getByLabel(/Customer name/).inputValue(), "Fixture guest");
+  await modal(page).evaluate((drawer) => {
+    const start = [...drawer.querySelectorAll("button")].find((item) => item.textContent === "Start session");
+    start.click();
+    start.click();
+  });
+  await modal(page).waitFor({ state: "hidden" });
+  assert.equal(page.url(), base + "/");
+  await seeText(card(page, "PS5 · 01"), "00:30:00");
+  await manage(page, "PS5 · 01");
+  await shot(page, "03-manage");
+  await food(page, 2, "04-add-food");
+  await modal(page).getByRole("button", { name: "Back" }).click();
+  await button(modal(page), "+ Add food").click();
+  await amount(page, "Food subtotal", "₹100");
+  await page.keyboard.press("Escape");
+  await seeText(modal(page), "Discard unsaved edits?");
+  await button(modal(page), "Keep editing").click();
+  await amount(page, "Food subtotal", "₹100");
+  await button(modal(page), "Add to bill").evaluate((button) => { button.click(); button.click(); });
+  await amount(page, "Total bill", "₹170");
+  await seeText(modal(page), "Maggi × 2");
+  await button(modal(page), "Remove one Maggi").click();
+  assert.equal(await button(modal(page), "Save quantity").isEnabled(), false);
+  await modal(page).getByLabel("Reason for removal").fill("Customer cancelled one serving");
+  await shot(page, "05-edit-food");
+  await button(modal(page), "Save quantity").click();
+  await amount(page, "Total bill", "₹120");
+  await button(modal(page), "Extend time").click();
+  await seeText(modal(page), "₹50");
+  await shot(page, "06-extend");
+  await button(modal(page), "Extend session").click();
+  await amount(page, "Total bill", "₹170");
+  await record(page, "50", "UPI", "08-payment");
+  await amount(page, "Amount left", "₹120");
+  await seeText(modal(page), "Partially paid");
+  await record(page, "120", "Cash");
+  await amount(page, "Amount left", "₹0");
+  await seeText(modal(page), "Paid");
+  await food(page, 1);
+  await button(modal(page), "Add to bill").click();
+  await amount(page, "Total bill", "₹220");
+  await amount(page, "Amount left", "₹50");
+  await seeText(modal(page), "Partially paid");
 
-  await button(card(page, "PS5 · 01"), "View bill").click();
-  await button(page, "Food & coins").click();
-  await modal(page, "Food & coins").getByLabel(/Maggi servings/).fill("2");
-  await button(page, "Apply to bill").click();
-  await seeText(modal(page, "Bill #1001"), "₹820");
-  await record(page, "200", "Cash");
-  await seeText(modal(page, "Bill #1001"), "₹620");
-  await shot(page, "08-view-bill");
-  await button(page, "Close dialog").click();
-  await seeText(page.getByRole("region", { name: "Recent payment records" }), "Cash");
-
+  await close(page);
   await toTime(page, start + 10 * minute);
   await page.reload();
-  await seeText(card(page, "PS5 · 01"), "01:50:00");
-  await sound(page);
-
-  const other = await context.newPage();
-  await toTime(other, start + 10 * minute);
-  await other.goto(`${base}/live-floor/`);
-  await seeText(other, "3 playing");
-  await sound(other);
-
-  const tones = async () => (await page.evaluate(() => window.counterTones)) + (await other.evaluate(() => window.counterTones));
-  await Promise.all([toTime(page, start + 115 * minute), toTime(other, start + 115 * minute)]);
-  await seeText(page, "3 ending soon");
-  await page.getByRole("region", { name: "Ending soon alert" }).waitFor();
-  await shot(page, "04-ending-soon");
-  for (let attempt = 0; attempt < 40 && await tones() === 0; attempt++) await wait(100);
-  assert.equal(await tones(), 2);
-
-  await page.locator(".sidebar").getByRole("link", { name: "New entry" }).click();
-  await page.waitForURL("**/new-entry/");
-  await Promise.all([toTime(page, start + 119 * minute), toTime(other, start + 119 * minute)]);
-  await seeText(page.locator(".floor-toasts"), "1 minute remaining");
-  assert.equal(await tones(), 2);
-
-  // Advance both tabs over expiry, as when a laptop wakes after the deadline.
-  await Promise.all([toTime(page, start + 123 * minute), toTime(other, start + 123 * minute)]);
-  const toast = page.getByRole("region", { name: "Time’s up alert" });
-  await toast.waitFor();
-  assert.equal(await page.getByRole("region", { name: "Time’s up alert" }).count(), 1);
-  await seeText(toast, "3 sessions reached their scheduled end");
-  await seeText(other, "3 time up");
-  await seeText(card(other, "PS5 · 01"), "3 min overdue");
-  await shot(other, "05-time-up");
-  for (let attempt = 0; attempt < 40 && await tones() < 4; attempt++) await wait(100);
-  assert.equal(await tones(), 4);
-  await page.getByRole("button", { name: /^Notifications,/ }).click();
-  await seeText(modal(page, "Notifications"), "Time’s up");
-  await shot(page, "06-notifications");
-  await button(page, "Close dialog").click();
-  await button(toast, "Extend sessions").click();
-  await page.waitForURL("**/live-floor/");
-  await seeText(modal(page, "Manage session"), "₹210");
-  await button(modal(page, "Manage session"), "Extend sessions").click();
-  await seeText(modal(page, "Bill #1001"), "₹830");
-  await button(page, "Close dialog").click();
-  await seeText(card(other, "PS5 · 01"), "00:30:00");
-  await other.getByRole("region", { name: "Time’s up alert" }).waitFor({ state: "hidden" });
-
-  // If the local commit fails, the confirmation stays open and the same intent can be retried.
-  await button(card(page, "PS5 · 01"), "View bill").click();
-  await button(modal(page, "Bill #1001"), "End play").first().click();
+  await seeText(card(page, "PS5 · 01"), "00:50:00");
+  await manage(page, "PS5 · 01");
+  await amount(page, "Amount left", "₹50");
+  await amount(page, "Already paid", "₹170");
+  await button(modal(page), "End play & checkout").click();
+  await seeText(modal(page), "Amount to collect");
+  await shot(page, "09-checkout");
+  await button(modal(page), "Split").click();
+  await modal(page).getByLabel("Cash received (₹)").fill("20");
+  await modal(page).getByLabel("UPI received (₹)").fill("30");
   await page.evaluate(() => {
     window.savedCounterPut = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (...args) {
@@ -178,49 +162,149 @@ async function runGroup(browser, base) {
       return window.savedCounterPut.apply(this, args);
     };
   });
-  await button(page, "Confirm end play").click();
-  await seeText(modal(page, "End play"), "The action could not be confirmed. Retry when connected.");
+  await button(modal(page), "Confirm ₹50 & finish").click();
+  await seeText(modal(page), "Couldn't save. Check your connection and try again.");
+  assert.equal(await modal(page).getByLabel("UPI received (₹)").inputValue(), "30");
   await page.evaluate(() => { IDBObjectStore.prototype.put = window.savedCounterPut; });
-  await button(page, "Confirm end play").click();
-  await seeText(modal(page, "Bill #1001"), "Ended");
-  await button(page, "Record payment").click();
-  const checkout = modal(page, "Checkout");
-  await button(checkout, "Split").click();
-  await checkout.getByLabel("Cash received (₹)").fill("300");
-  await checkout.getByLabel("UPI received (₹)").fill("200");
-  await shot(page, "10-checkout");
-  await button(checkout, "Confirm payment · ₹500").click();
-  await seeText(modal(page, "Bill #1001"), "₹330");
-  await button(page, "Close dialog").click();
-  await seeText(page, "2 playing");
+  await button(modal(page), "Confirm ₹50 & finish").click();
+  await modal(page).waitFor({ state: "hidden" });
   await seeText(card(page, "PS5 · 01"), "Available");
+  await seeText(page, "₹50 received. PS5 · 01 is available.");
+  assert.equal(await page.getByRole("region", { name: "Recent payment records" }).locator("tbody tr").count(), 4);
+
+  await page.locator(".sidebar").getByRole("button", { name: "Quick sale" }).click();
+  await button(modal(page), "6 · ₹20").click();
+  await button(modal(page), "Add one Maggi").click();
+  await amount(page, "Total", "₹70");
+  await button(modal(page), "Collect payment").click();
+  await button(modal(page), "UPI").click();
+  await button(modal(page), "Record ₹70 & save sale").click();
+  await modal(page).waitFor({ state: "hidden" });
+  await seeText(page, "7 available");
+  await seeText(page, "Sale #1002 recorded.");
+  assert.deepEqual(runtimeErrors, []);
+  await context.close();
+}
+
+async function runGroup(browser, base) {
+  const context = await browser.newContext(desktop);
+  await setup(context);
+  const page = await context.newPage();
+  const other = await context.newPage();
+  await toTime(page, start);
+  await toTime(other, start);
+  await page.goto(`${base}/live-floor/`);
+  await other.goto(`${base}/live-floor/`);
+  await seeText(page, "7 available");
+  await seeText(other, "7 available");
+  await button(card(page, "PS5 · 01"), "Start session").click();
+  await modal(page).getByLabel(/Customer name/).fill("Fixture group");
+  await button(modal(page), "2 hours").click();
+  for (const name of ["PS5 · 02", "PS5 · 03"]) {
+    await button(modal(page), "+ Add another machine").click();
+    await button(modal(page), name).click();
+    await button(modal(page), "2 hours").last().click();
+  }
+  await amount(page, "Total", "₹720");
+  await button(modal(page), "Start session").click();
+  await seeText(page, "3 playing");
+  await seeText(other, "3 playing");
+  await manage(page, "PS5 · 01");
+  await food(page, 2);
+  await button(modal(page), "Add to bill").click();
+  await amount(page, "Total bill", "₹820");
+  await shot(page, "07-group");
+  await close(page);
+  await button(card(page, "PS5 · 02"), "Extend").click();
+  await seeText(modal(page), "₹890");
+  await button(modal(page), "Extend session").click();
+  await amount(page, "Total bill", "₹890");
+  await seeText(modal(page), "₹310");
+  await seeText(modal(page), "Bill #1001");
+  await button(modal(page), "+ Add game").click();
+  await button(modal(page), "Pool table").click();
+  await modal(page).getByLabel("What should happen to the current game?").selectOption({ label: "Switch from PS5 · 02" });
+  await button(modal(page), "Switch machine").click();
+  await amount(page, "Total bill", "₹1,020");
+  await seeText(modal(page), "Bill #1001");
+  await close(page);
+  await seeText(card(page, "PS5 · 02"), "Available");
+  await seeText(card(page, "Pool table"), "Playing");
+
+  await toTime(page, start + 20 * minute);
+  await toTime(other, start + 20 * minute);
+  await sound(page);
+  await sound(other);
+  await button(card(page, "PS5 · 02"), "Start session").click();
+  await button(modal(page), "Start session").click();
+  await seeText(page, "4 playing");
+  await seeText(other, "4 playing");
+  await manage(page, "PS5 · 02");
+  await food(page, 1);
+  await Promise.all([toTime(page, start + 31 * minute), toTime(other, start + 31 * minute)]);
+  const toast = page.getByRole("region", { name: "Time’s up alert" });
+  await toast.waitFor();
+  await shot(page, "10-expired-notification");
+  const tones = async () => (await page.evaluate(() => window.counterTones)) + (await other.evaluate(() => window.counterTones));
+  for (let attempt = 0; attempt < 40 && await tones() === 0; attempt++) await wait(100);
+  assert.equal(await tones(), 2);
+  await button(toast, "Manage").click();
+  await seeText(modal(page), "Bill #1001");
+  assert.equal(await modal(page).count(), 1);
+  await button(modal(page), "Close drawer").click();
+  await amount(page, "Food subtotal", "₹50");
+  await button(modal(page), "Add to bill").click();
+  await amount(page, "Total bill", "₹120");
+  await close(page);
 
   for (const [width, height] of [[1440, 960], [1366, 768], [1280, 800], [1024, 768], [768, 1024], [390, 844]]) {
     await page.setViewportSize({ width, height });
-    const result = await page.evaluate(() => ({
-      overflow: document.documentElement.scrollWidth > window.innerWidth,
-      columns: getComputedStyle(document.querySelector(".floor-grid")).gridTemplateColumns.split(" ").length,
-    }));
+    await manage(page, "PS5 · 02");
+    const result = await modal(page).evaluate((drawer) => {
+      const content = [...drawer.querySelectorAll(".drawer-content")].find((item) => item.getClientRects().length > 0);
+      return {
+        width: drawer.getBoundingClientRect().width, page: innerWidth,
+        overflow: document.documentElement.scrollWidth > innerWidth || content.scrollWidth > content.clientWidth,
+        sticky: content.querySelector(".counter-drawer-footer").getBoundingClientRect().bottom <= innerHeight,
+      };
+    });
     assert.equal(result.overflow, false);
-    assert.ok(width >= 1280 ? result.columns === 4 : result.columns <= 3);
+    assert.equal(result.sticky, true);
+    assert.equal(result.width, Math.min(510, width));
+    if (width === 390) await shot(page, "11-mobile");
+    await close(page);
   }
-  await shot(page, "09-mobile");
-  await button(card(page, "PS5 · 02"), "View bill").click();
-  await button(page, "End all play").click();
-  await button(page, "Confirm end play").click();
-  await button(page, "Close dialog").click();
-  await seeText(page.getByRole("region", { name: "Outstanding bills" }), "₹330");
-  await button(card(page, "Arcade"), "Sell coins").click();
-  await page.waitForURL("**/new-entry/");
-  await modal(page, "Food & coins").waitFor();
-  assert.deepEqual(runtimeErrors, []);
+
+  for (let cycle = 0; cycle < 50; cycle++) {
+    const cardButton = button(card(page, "PS5 · 02"), "Manage PS5 · 02");
+    await cardButton.focus();
+    await cardButton.press("Enter");
+    await modal(page).waitFor();
+    await close(page);
+  }
+  assert.equal(await page.locator("dialog.counter-drawer").count(), 0);
+  assert.equal(await tones(), 2);
+  const expired = other.getByRole("region", { name: "Time’s up alert" });
+  await button(expired, "Dismiss").click();
+  await button(card(other, "Pool table"), "Checkout").click();
+  await button(modal(other), "End play, collect later").click();
+  await button(modal(other), "Confirm end play").click();
+  await modal(other).waitFor({ state: "hidden" });
+  await seeText(card(other, "Pool table"), "Available");
+
+  await manage(page, "PS5 · 02");
+  await button(modal(page), "End play & checkout").click();
+  await button(modal(page), "End play, collect later").click();
+  await button(modal(page), "Confirm end play").click();
+  await modal(page).waitFor({ state: "hidden" });
+  await seeText(page.getByRole("region", { name: "Outstanding bills" }), "₹120");
   await context.close();
 }
 
 export async function runFloorBrowser(browser, base) {
   await runSingle(browser, base);
   await runGroup(browser, base);
-  console.log("Passed Live Floor cards, draft handoff, shared bills, time recovery, global grouped alerts, audio ownership, failed-write retry, and responsive layouts.");
+  console.log("Passed interactive floor, durable drafts, food correction, billing, group switching, split checkout, Quick Sale, alert handoff, failed-write retry, 50 drawer cycles, and six viewport sizes.");
 }
 
 export async function runProtectedExport(browser, base) {
