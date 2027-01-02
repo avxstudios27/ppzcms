@@ -64,6 +64,15 @@ export function selectionPrice(selection: ActivitySelection) {
   );
 }
 
+export function quoteSelection(selection: ActivitySelection) {
+  return {
+    ...selection,
+    machines: selection.machines.map((machine) => ({
+      ...machine, expectedPaise: sessionPrice(selection.activityId, machine.time),
+    })),
+  };
+}
+
 export function getBill(draft: Draft) {
   const hasItems = draft.selections.some(({ machines }) => machines.length > 0)
     || draft.extras.maggi > 0 || draft.extras.tokens.quantity > 0 || Boolean(draft.food?.length);

@@ -15,7 +15,7 @@ A loopback-only demo uses its own browser profile data and exercises both workfl
 
 ## Supabase setup
 
-1. In the Supabase project, open **SQL Editor → New query**. If Milestone 02 is already active, paste the complete [interactive counter migration](supabase/migrations/202612310003_interactive_counter.sql) and run it once. For a fresh test project, apply [the schema migration](supabase/migrations/202612310001_live_floor_schema.sql), [the operations migration](supabase/migrations/202612310002_live_floor_operations.sql), the interactive counter migration, and the Daily Register migration in that order. If the project already tracks these migrations through the Supabase CLI, use `supabase db push` for the pending migration. For an existing Milestone 03 project, apply only [the Daily Register migration](supabase/migrations/202612310004_daily_register.sql) in SQL Editor before publishing the updated static assets.
+1. In the Supabase project, open **SQL Editor → New query**. If Milestone 02 is already active, paste the complete [interactive counter migration](supabase/migrations/202612310003_interactive_counter.sql) and run it once. For a fresh test project, apply all migrations in filename order. If the project already tracks these migrations through the Supabase CLI, use `supabase db push` for the pending migration. For an existing Milestone 03 project, apply only [the Daily Register migration](supabase/migrations/202612310004_daily_register.sql) in SQL Editor before publishing the updated static assets.
 2. In **Authentication → Providers**, enable email/password and disable public email signups. In **Authentication → Users**, create the first staff account with a unique password. Confirm its email using the admin workflow and copy its Auth user UUID.
 3. In SQL Editor, authorize the account. Replace the placeholder with the Auth user UUID.
 
@@ -27,8 +27,8 @@ A loopback-only demo uses its own browser profile data and exercises both workfl
    A database administrator can revoke counter access by setting that profile’s `active` field to `false`. The browser cannot grant itself staff access.
 4. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env.local` and the Workers build environment. Use the public `sb_publishable_` key. Keep admin keys in the Supabase administrative environment.
 5. In **Database → Publications**, verify that `public.ppz_orders` belongs to `supabase_realtime`. The schema migration adds the table when the publication already exists. The browser listens for changes to order revisions and fetches a staff-authorized snapshot after changes and reconnects.
-6. Use **Table Editor → public → ppz_menu_products** as a database administrator to manage products. The migration seeds Maggi at `sell_paise = 5000` and `cost_paise = 2000`. Enter other confirmed products with a stable lowercase ID, name, selling price and cost in paise. Set `enabled = false` to hide a product from new sales. Existing food lines keep their original prices and costs.
-7. If a staff account should also have historical food-cost access, run the following in SQL Editor with its Auth user UUID. The staff dashboard exposes selling prices. The owner-only `ppz_food_costs` function exposes stored unit costs to the authorized owner.
+6. Use **Owner panel → Rates & menu** to add items, change prices and archive entries through the audited workflow. The original migration starts Maggi at ₹50 selling price and ₹20 cost. Review those values against current prices before making new sales. Existing food lines keep their original prices and costs.
+7. Use the verified owner’s Auth UUID to grant the owner role. Staff receive the menu selling prices. Milestone 06 restricts purchase costs to an unlocked Owner Panel.
 
    ```sql
    update public.ppz_staff_profiles
@@ -126,3 +126,50 @@ After Milestone 04, run [202612310005_customers.sql](supabase/migrations/2026123
 The new page, profile, date controls and creation drawer live under `src/app/customers/` and `src/features/customers/`. The sidebar, utility search and existing checkout drawers reuse the current portal components. The SQL, browser adapter and Supabase adapter implement the same customer identity rules.
 
 For an isolated review, build with `NEXT_PUBLIC_PPZ_LOCAL_DEMO=1 npm run build` and run `PPZ_CUSTOMERS_ONLY=1 npm run test:browser`. Captures appear in `test-results/`. The PostgreSQL fixture covers migration permissions, repeat submissions, shared phones and visit totals. The authenticated browser fixture uses intercepted API responses. Hosted Supabase needs its own smoke test after applying the migration.
+
+
+## Milestone 06 · Owner Panel
+
+### Upgrade Supabase
+
+1. Confirm the target project and back up the database. In a test project with Milestone 05 applied, run these complete files one at a time in **SQL Editor → New query**. For a CLI-managed project, apply the same pending migrations through your normal migration workflow.
+
+   - [202612310006_owner_access.sql](supabase/migrations/202612310006_owner_access.sql) sets up PINs and owner unlocks.
+   - [202612310007_owner_reports.sql](supabase/migrations/202612310007_owner_reports.sql) adds reports, the expense ledger, audit events, and closing snapshots.
+   - [202612310008_owner_operations.sql](supabase/migrations/202612310008_owner_operations.sql) adds audited writes and protects closed days.
+
+2. Confirm `pgcrypto` is available in the `extensions` schema. Migration 006 enables it on a standard Supabase project. Confirm the API exposes `public` and keep `ppz_owner` private. Keep the existing `public.ppz_orders` Realtime publication for the counter.
+3. In **Authentication → Sign In / Providers**, enable Email and keep public signups disabled for the café portal. In **Authentication → Users**, locate the verified owner account or create it through the admin workflow. Copy that account's **User UID**. Authorize only the intended owner in SQL Editor.
+
+   ```sql
+   insert into public.ppz_staff_profiles (user_id, active, is_owner)
+   values ('<VERIFIED_OWNER_AUTH_USER_UUID>', true, true)
+   on conflict (user_id) do update
+   set active = true, is_owner = true;
+   ```
+
+4. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env.local` for development and in the eventual Workers build environment. The browser uses the `sb_publishable_` key. The owner flows run as checked PostgreSQL functions. There is no Edge Function, service-role key, owner PIN environment variable, or additional hosted runtime to configure.
+5. Open `/owner/`. Choose **Sign in as owner**, verify with the owner’s Supabase email and password, and enter a new six-digit PIN twice. The account password is also used to verify **Change or recover PIN**. An existing owner counter session can enter the PIN directly after setup. Owner sign-in from a staff device is temporary and leaves the staff session available. Lock the panel, reload, and confirm it requests authorization before showing reports. Verify that a regular staff user cannot open the owner reports.
+6. Review the existing menu prices and purchase costs before selling. Set the opening cash explicitly during Close day and reconcile against the payment app. Existing bills and active sessions stay in place. A saved closing report preserves the balances at close. Later payments appear on their receipt date.
+
+The default limits are 5 minutes of inactivity and a 30-minute unlock lifetime. An administrator can adjust `ppz_owner.settings` within the constraints in migration 006. The PIN lockout applies independently to the verified account and the network source. For hosted verification, confirm the Supabase ingress supplies the final client address in the forwarded header. The account limit still applies if source headers are unavailable. To revoke owner access, set `is_owner = false` on the profile. Set `active = false` to revoke staff access too.
+
+For an application rollback, keep the database migrations and use the previous static build. The write protections remain active on closed dates. To undo database changes, plan a forward migration against a cloned backup and retain expenses, audit records and closing snapshots. Avoid dropping or resetting the owner schema on a live database. Historic food rows without a cost snapshot appear as incomplete until an owner confirms a cost for the specific open-date bill. Historical audit entries are limited to events captured after migration 008.
+
+### Verify locally
+
+With the supplied acceptance fixture, run the owner SQL suite against an isolated PGlite database. Set `PPZ_PGLITE_MODULE` if PGlite is installed outside this repository.
+
+```sh
+PPZ_OWNER_FIXTURES=/absolute/path/to/acceptance-fixtures.json node tests/owner-database.mjs
+```
+
+For the mocked browser run, build with the local test URL and key. The test intercepts Supabase requests and never writes to the hosted project. Rebuild with the intended environment afterward.
+
+```sh
+NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54555 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_browser_fixture npm run build
+
+PPZ_OWNER_ONLY=1 PPZ_OWNER_FIXTURES=/absolute/path/to/acceptance-fixtures.json npm run test:browser
+```
+
+The browser run writes screenshots to `test-results/`. Verify the actual Auth login, first PIN setup, lockout and revocation using a separate test Supabase project before publishing.

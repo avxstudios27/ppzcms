@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 
 const modulePath = process.env.PPZ_PGLITE_MODULE;
 const { PGlite } = await import(modulePath ? pathToFileURL(modulePath).href : "@electric-sql/pglite");
-const db = await PGlite.create();
+const { pgcrypto } = await import(modulePath ? new URL("./contrib/pgcrypto.js", pathToFileURL(modulePath)).href : "@electric-sql/pglite/contrib/pgcrypto");
+const db = await PGlite.create({ extensions: { pgcrypto } });
 const first = randomUUID();
 const second = randomUUID();
 const outsider = randomUUID();
@@ -39,7 +40,9 @@ try {
     create role anon;
     create role authenticated;
     create schema auth;
-    create table auth.users (id uuid primary key);
+    create table auth.users (id uuid primary key, raw_user_meta_data jsonb);
+    create table auth.sessions (id uuid primary key, user_id uuid not null);
+    create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
@@ -48,7 +51,7 @@ try {
   for (const file of (await readdir("supabase/migrations")).sort()) {
     await db.exec(await readFile(`supabase/migrations/${file}`, "utf8"));
   }
-  await db.query("insert into auth.users values ($1), ($2), ($3)", [first, second, outsider]);
+  await db.query("insert into auth.users(id) values ($1), ($2), ($3)", [first, second, outsider]);
   await db.query("insert into public.ppz_staff_profiles (user_id) values ($1), ($2)", [first, second]);
   const { rows: [{ count }] } = await db.query("select count(*)::integer from public.ppz_machines");
   assert.equal(count, 12);
@@ -119,7 +122,7 @@ try {
   const menu = (await rpc("ppz_snapshot")).menu;
   assert.deepEqual(menu, [{ id: "maggi", name: "Maggi", unitPaise: 5000 }]);
   await assert.rejects(db.query("select cost_paise from public.ppz_menu_products"), /permission denied/);
-  await assert.rejects(db.query("select * from public.ppz_food_costs($1::uuid)", [single.id]), /Owner access/);
+  await assert.rejects(db.query("select * from public.ppz_food_costs($1::uuid)", [single.id]), /permission denied/);
 
   const pick = (quantity, unitPaise = 5000) => ({ productId: "maggi", quantity, unitPaise });
   const adding = command(splitOrder, { kind: "food", picks: [pick(2)] });
@@ -145,7 +148,9 @@ try {
   assert.equal(single.final_paise, 22_500);
   assert.equal(single.food.length, 2);
   await role("authenticated", first);
-  const { rows: costs } = await db.query("select * from public.ppz_food_costs($1::uuid) order by sell_paise", [single.id]);
+  await assert.rejects(db.query("select * from public.ppz_food_costs($1::uuid)", [single.id]), /permission denied/);
+  await db.exec("reset role");
+  const { rows: costs } = await db.query("select * from public.ppz_food_lines where order_id=$1 order by sell_paise", [single.id]);
   assert.deepEqual(costs.map(({ sell_paise, cost_paise, selling_total_paise, cost_total_paise }) =>
     [Number(sell_paise), Number(cost_paise), Number(selling_total_paise), Number(cost_total_paise)]),
   [[5000, 2000, 5000, 2000], [5500, 2500, 5500, 2500]]);

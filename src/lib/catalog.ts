@@ -5,6 +5,11 @@ interface Package {
   paise: number;
 }
 
+export interface TariffRow {
+  activity: ActivityId; short_minutes: number; short_paise: number;
+  long_minutes: number; long_paise: number; controller_quote_paise: number | null;
+}
+
 interface Activity {
   label: string;
   machineLabel: string;
@@ -24,8 +29,18 @@ export const activities = {
 
 export const activityIds = Object.keys(activities) as ActivityId[];
 
+let currentTariffs = new Map<ActivityId, Activity>();
+
+export function setCurrentTariffs(rows: TariffRow[]) {
+  currentTariffs = new Map(rows.map((row) => [row.activity, {
+    ...activities[row.activity], short: { minutes: row.short_minutes, paise: row.short_paise },
+    long: { minutes: row.long_minutes, paise: row.long_paise },
+    controllerQuote: row.controller_quote_paise ?? undefined,
+  }]));
+}
+
 export function getActivity(id: ActivityId): Activity {
-  return activities[id];
+  return currentTariffs.get(id) ?? activities[id];
 }
 
 export const machines: Machine[] = activityIds.flatMap((activityId) => {

@@ -1,12 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { draftCounter } from "../browser-counter";
-import { getMachine } from "../catalog";
-import type { ActivitySelection, CounterRepository, FoodLine, MenuProduct, Order, Refund, Session } from "../counter-types";
+import { getMachine, setCurrentTariffs, type TariffRow } from "../catalog";
+import type { ActivitySelection, CounterRepository, Draft, FoodLine, MenuProduct, Order, Refund, Session } from "../counter-types";
 import { CounterError, occupiedMachines } from "../order";
 import { setServerClock } from "../floor-clock";
 import type { CustomerCandidate, CustomerContact, CustomerDirectory, CustomerHistory } from "../customers";
 import type { RegisterReceipt } from "../register";
-import { normalizePhone } from "../pricing";
+import { normalizePhone, quoteSelection } from "../pricing";
 
 interface SessionRow {
   id: string; machine_id: string; selection_id: string; minutes: number;
@@ -16,7 +16,7 @@ interface SessionRow {
   short_minutes: number; short_paise: number; long_minutes: number; long_paise: number;
 }
 
-interface OrderRow {
+export interface OrderRow {
   customer_id?: string | null; hasCustomerPhone?: boolean;
   id: string; number: number; version: number; calculated_paise: number; final_paise: number;
   balance_paise: number; adjustment_paise: number; has_override: boolean; created_at: string;
@@ -28,7 +28,7 @@ interface OrderRow {
   payments: { id: string; method: "Cash" | "UPI"; paise: number; received_at: string }[];
 }
 
-function mapOrder(row: OrderRow): Order {
+export function mapOrder(row: OrderRow): Order {
   const payments = row.payments.map((payment) => ({
     id: payment.id, method: payment.method, paise: payment.paise, receivedAt: Date.parse(payment.received_at),
   }));
@@ -84,6 +84,12 @@ function mapOrder(row: OrderRow): Order {
   };
 }
 
+function quoteDraft(draft: Draft) {
+  const phone = normalizePhone(draft.phone);
+  if (phone === null) throw new CounterError("Enter a valid Indian mobile number.");
+  return { ...draft, phone, selections: draft.selections.map(quoteSelection) };
+}
+
 export function supabaseCounter(client: SupabaseClient, staffId: string): CounterRepository {
   const storage = draftCounter(`staff:${staffId}`);
   let orders: Order[] = [];
@@ -105,10 +111,11 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
   async function refresh() {
     const request = ++sequence;
     const sentAt = Date.now();
-    const snapshot = await rpc<{ serverNow: string; orders: OrderRow[]; menu?: MenuProduct[] }>("ppz_snapshot", undefined, AbortSignal.timeout(10_000));
+    const snapshot = await rpc<{ serverNow: string; orders: OrderRow[]; menu?: MenuProduct[]; tariffs?: TariffRow[] }>("ppz_snapshot", undefined, AbortSignal.timeout(10_000));
     if (request === sequence) {
       orders = snapshot.orders.map(mapOrder);
       menu = snapshot.menu ?? [];
+      if (snapshot.tariffs) setCurrentTariffs(snapshot.tariffs);
       setServerClock(Date.parse(snapshot.serverNow), sentAt);
     }
     return { orders, menu, serverNow: Date.parse(snapshot.serverNow) };
@@ -156,16 +163,12 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
       return { ...await storage.saveDraft(draft, revision), orders };
     },
     async start(draft, revision) {
-      const phone = normalizePhone(draft.phone);
-      if (phone === null) throw new CounterError("Enter a valid Indian mobile number.");
-      const order = merge(mapOrder(await rpc<OrderRow>("ppz_start", { p_draft: { ...draft, phone } })));
+      const order = merge(mapOrder(await rpc<OrderRow>("ppz_start", { p_draft: quoteDraft(draft) })));
       const confirmation = await storage.confirm({ ...draft, customerId: order.customerId }, revision, order);
       return { ...confirmation, orders };
     },
     async startSale(draft) {
-      const phone = normalizePhone(draft.phone);
-      if (phone === null) throw new CounterError("Enter a valid Indian mobile number.");
-      return merge(mapOrder(await rpc<OrderRow>("ppz_start", { p_draft: { ...draft, phone } })));
+      return merge(mapOrder(await rpc<OrderRow>("ppz_start", { p_draft: quoteDraft(draft) })));
     },
     async newEntry(confirmationId) {
       const state = await storage.newEntry(confirmationId);

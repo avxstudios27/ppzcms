@@ -22,8 +22,10 @@ type PortalCounter = ReturnType<typeof useCounter> & {
 const CounterContext = createContext<PortalCounter | null>(null);
 export const CounterProvider = CounterContext.Provider;
 
+export const useOptionalPortalCounter = () => useContext(CounterContext);
+
 export function usePortalCounter() {
-  const counter = useContext(CounterContext);
+  const counter = useOptionalPortalCounter();
   if (!counter) throw new Error("Counter context is unavailable.");
   return counter;
 }

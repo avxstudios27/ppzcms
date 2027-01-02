@@ -10,7 +10,7 @@ const navigation = [
   { label: "Live floor", icon: "floor", href: "/live-floor/" },
   { label: "Daily register", icon: "book", href: "/daily-register/" },
   { label: "Customers", icon: "users", href: "/customers/" },
-  { label: "Owner panel", icon: "lock" },
+  { label: "Owner panel", icon: "lock", href: "/owner/" },
 ];
 
 const statusLabels: Record<SaveState, string> = {
@@ -20,7 +20,7 @@ const statusLabels: Record<SaveState, string> = {
   error: "Changes could not be saved",
 };
 
-export function Sidebar({ saveState, onSignOut }: { saveState: SaveState; onSignOut?: () => Promise<void> }) {
+export function Sidebar({ saveState, onSignOut, showCounter = true }: { saveState: SaveState; onSignOut?: () => Promise<void>; showCounter?: boolean }) {
   const path = usePathname();
 
   return (
@@ -34,20 +34,18 @@ export function Sidebar({ saveState, onSignOut }: { saveState: SaveState; onSign
       <nav aria-label="Workspace" className="sidebar-nav">
         {navigation.map(({ label, icon, href }) => {
           const content = <><Artwork name={icon} size={20} /><span>{label}</span></>;
-          const current = href && (path.replace(/\/$/, "") === href.replace(/\/$/, "") || (path === "/" && icon === "floor"));
-          return href
-            ? <Link key={label} href={href} className={current ? "nav-item current" : "nav-item"} aria-current={current ? "page" : undefined}>{content}</Link>
-            : <span key={label} role="link" aria-disabled="true" title="Unavailable in this milestone" className={`nav-item ${icon === "lock" ? "owner-nav" : ""}`}>{content}</span>;
+          const current = (path.replace(/\/$/, "") === href.replace(/\/$/, "") || (path === "/" && icon === "floor"));
+          return <Link key={label} href={href} className={`nav-item ${icon === "lock" ? "owner-nav" : ""} ${current ? "current" : ""}`} aria-current={current ? "page" : undefined}>{content}</Link>;
         })}
       </nav>
-      <div className="sidebar-footer">
+      {showCounter && <div className="sidebar-footer">
         <p className="save-state" role="status"><span className={`save-dot ${saveState}`} />{statusLabels[saveState]}</p>
         <div className="desk">
           <span className="desk-number">01</span>
           <div><strong>Front desk</strong><small>Counter 01</small></div>
           <button className="desk-exit icon-button" type="button" disabled={!onSignOut} onClick={onSignOut} aria-label="Sign out" title="Sign out"><Artwork name="exit" /></button>
         </div>
-      </div>
+      </div>}
     </aside>
   );
 }

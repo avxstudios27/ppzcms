@@ -6,7 +6,7 @@ import type { ActivitySelection, FloorAction, FoodLine, FoodPick, Order, Session
 import { activeSession, floorStatus, indiaTime, machineName, timeLeft } from "@/lib/floor";
 import { useFloorClock } from "@/lib/floor-clock";
 import { foodLines, paymentStatus, validFoodQuantity } from "@/lib/food";
-import { amountInput, durationLabel, money, parseAmount, sessionPrice, tokensPrice } from "@/lib/pricing";
+import { quoteSelection, amountInput, durationLabel, money, parseAmount, sessionPrice, tokensPrice } from "@/lib/pricing";
 import { DrawerFooter, DrawerHeader, DurationFields, FoodPicker, MachinePicker, PaymentFields, Row } from "./drawer-controls";
 import { ExtendForm } from "./extend-dialog";
 import { stateLabel } from "./machine-card";
@@ -255,7 +255,7 @@ function GameForm({ order, highlighted, onSave }: {
     const selection: ActivitySelection = { ...createSelection(machine.activityId), id: groupId, machines: [{ machineId, time }] };
     inFlight.current = true;
     setBusy(true);
-    try { setError(await onSave({ kind: "game", selection, ...(replace ? { replaceId: replace } : {}) }) ?? ""); }
+    try { setError(await onSave({ kind: "game", selection: quoteSelection(selection), ...(replace ? { replaceId: replace } : {}) }) ?? ""); }
     finally { setBusy(false); inFlight.current = false; }
   }
 

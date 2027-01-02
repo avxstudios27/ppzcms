@@ -13,6 +13,8 @@ import type { CounterRepository, PaymentDraft } from "@/lib/counter-types";
 import { ArtworkProvider, type ArtworkMap } from "./artwork";
 import { CounterProvider, type PortalChildren } from "./portal-context";
 import { PortalShell } from "./portal-shell";
+import { Sidebar } from "./sidebar";
+import { PortalClock } from "./top-bar";
 
 export function PortalApp({ artwork, children }: PortalChildren & { artwork: ArtworkMap }) {
   const [demo, setDemo] = useState(false);
@@ -92,7 +94,13 @@ export function PortalApp({ artwork, children }: PortalChildren & { artwork: Art
         <CounterApp key={demo ? "demo" : staff} repository={repository} demo={demo} onSignOut={demo ? undefined : signOut} message={message}>
           {children}
         </CounterApp>
-      ) : <LoginForm enabled={Boolean(client)} message={message} signIn={signIn} />}
+      ) : path.startsWith("/owner") ? <div className="portal">
+        <Sidebar saveState="saved" showCounter={false} />
+        <div className="portal-content">
+          <header className="top-bar owner-guest-bar"><div /><div className="top-tools"><PortalClock /></div></header>
+          <main className="portal-main">{children}</main>
+        </div>
+      </div> : <LoginForm enabled={Boolean(client)} message={message} signIn={signIn} />}
     </ArtworkProvider>
   );
 }

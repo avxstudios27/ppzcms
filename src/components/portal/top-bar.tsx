@@ -28,8 +28,6 @@ export function TopBar({ orders, demo }: { orders: Order[]; demo: boolean }) {
   const setQuery = isRegister ? setRegisterSearch : isCustomers ? setCustomerSearch : setLocalQuery;
   const searchLabel = isRegister ? "Search bills by name, phone, number or item" : isCustomers ? "Search customers by name or phone" : "Search customer, phone or bill number";
   const [searching, setSearching] = useState(false);
-  const timestamp = useFloorClock();
-  const now = timestamp ? new Date(timestamp) : null;
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -97,10 +95,18 @@ export function TopBar({ orders, demo }: { orders: Order[]; demo: boolean }) {
         )}
       </div>
       <div className="top-tools">
-        <time className="top-date" dateTime={now?.toISOString()}><Artwork name="cal" size={20} />{now && dateFormat.format(now)}</time>
-        <time className="top-time" dateTime={now?.toISOString()}>{now && timeFormat.format(now).toUpperCase()}</time>
+        <PortalClock />
         <NotificationBell />
       </div>
     </header>
   );
+}
+
+export function PortalClock() {
+  const timestamp = useFloorClock();
+  const now = timestamp ? new Date(timestamp) : null;
+  return <>
+    <time className="top-date" dateTime={now?.toISOString()}><Artwork name="cal" size={20} />{now && dateFormat.format(now)}</time>
+    <time className="top-time" dateTime={now?.toISOString()}>{now && timeFormat.format(now).toUpperCase()}</time>
+  </>;
 }
