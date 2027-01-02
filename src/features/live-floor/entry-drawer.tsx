@@ -18,6 +18,7 @@ export function EntryDrawer({ machineId, existingDraft, onClose, onSaved }: {
   const counter = usePortalCounter();
   const [view, setView] = useState<"draft" | "start" | "food" | "machines" | "payment">(existingDraft ? "draft" : "start");
   const [invalid, setInvalid] = useState("");
+  const [resolving, setResolving] = useState(false);
   const draft = counter.draft;
   const back = () => { setInvalid(""); setView("start"); };
 
@@ -85,7 +86,7 @@ export function EntryDrawer({ machineId, existingDraft, onClose, onSaved }: {
         <h3>{machineName(chosen[0])}</h3>
         <span className={`floor-badge ${occupied.has(chosen[0]) ? "expired" : "available"}`}>{occupied.has(chosen[0]) ? "Occupied" : "Available"}</span>
       </div>}
-      <CustomerFields draft={draft} onChange={counter.save} />
+      <CustomerFields draft={draft} onChange={counter.save} onResolving={setResolving} />
       {draft.selections.flatMap((selection) => selection.machines.map((choice, index) => {
         const machine = getMachine(choice.machineId)!;
         const controllers = getActivity(machine.activityId).controllerQuote;
@@ -132,7 +133,7 @@ export function EntryDrawer({ machineId, existingDraft, onClose, onSaved }: {
       {(invalid || counter.error) && <p className="field-error" role="alert">{invalid || counter.error}</p>}
       <DrawerFooter>
         <Row label="Total">{money(bill.final)}</Row>
-        <button className="primary-button" type="button" disabled={counter.busy || !chosen.length} onClick={() => void start()}>{counter.busy ? "Saving…" : "Start session"}</button>
+        <button className="primary-button" type="button" disabled={counter.busy || resolving || !chosen.length} onClick={() => void start()}>{counter.busy ? "Saving…" : "Start session"}</button>
       </DrawerFooter>
     </div>
   </>;
@@ -151,6 +152,7 @@ export function QuickSaleDrawer({ draft, onChange, coinsFirst, onClose, onSaved,
   const [orderId, setOrderId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resolving, setResolving] = useState(false);
   const inFlight = useRef(false);
   const bill = getBill(draft);
   const active = counter.orders.filter(({ sessions }) => sessions.some(activeSession));
@@ -198,12 +200,12 @@ export function QuickSaleDrawer({ draft, onChange, coinsFirst, onClose, onSaved,
           {active.map((order) => <option key={order.id} value={order.id}>#{order.number} · {order.draft.customerName}</option>)}
         </select>
       </Field>}
-      {!selected && <CustomerFields draft={draft} onChange={onChange} />}
+      {!selected && <CustomerFields draft={draft} onChange={onChange} onResolving={setResolving} />}
       {coinsFirst ? <>{coins}{food}</> : <>{food}{coins}</>}
       {error && <p className="field-error" role="alert">{error}</p>}
       <DrawerFooter>
         <Row label="Total">{money(bill.final)}</Row>
-        <button type="button" className="primary-button" disabled={busy} onClick={async () => {
+        <button type="button" className="primary-button" disabled={busy || resolving} onClick={async () => {
           if (!bill.complete) { setError("Choose food or coins with a valid quantity and price."); return; }
           if (orderId && !selected) { setError("That session has ended. Choose another bill or a new sale."); return; }
           if (selected || bill.final === 0) setError(await submit(selected) ?? "");

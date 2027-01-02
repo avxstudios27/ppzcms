@@ -257,3 +257,11 @@ button.nav-item { text-align: left; width: 100%; cursor: pointer; }
     margin: 0 12px max(8px, env(safe-area-inset-bottom));
   }
 }
+
+.customer-selection, .customer-suggestions { background: var(--canvas); border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; min-width: 0; }
+.customer-selection { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; }
+.customer-suggestions [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 46px; text-align: left; border-bottom: 1px solid var(--border); }
+.customer-suggestions [role="option"]:is(:hover, [aria-selected="true"]) { background: var(--selected); }
+.customer-suggestions [role="option"] small { display: block; color: var(--muted); }
+.customer-suggestions > .text-button, .customer-selection > .text-button { min-height: 44px; }
+.customer-suggestions [role="option"] > .text-button { flex: none; font-size: 13px; }

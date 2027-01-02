@@ -37,7 +37,7 @@ export function EntryForm({
       <fieldset disabled={locked} className="entry-fieldset">
         <div className="customer-fields">
           <Field label="Customer name">
-            <input className="control" autoComplete="off" maxLength={100} value={draft.customerName} onChange={(event) => onCustomer("customerName", event.target.value)} />
+            <input className="control" autoComplete="off" maxLength={100} readOnly={Boolean(draft.customerId)} value={draft.customerName} onChange={(event) => onCustomer("customerName", event.target.value)} />
           </Field>
           <Field label="Phone · optional" error={phoneError}>
             <input
@@ -47,6 +47,7 @@ export function EntryForm({
               maxLength={32}
               placeholder="+91 Enter mobile number"
               value={draft.phone}
+              readOnly={Boolean(draft.customerId)}
               aria-invalid={Boolean(phoneError)}
               onChange={(event) => onCustomer("phone", event.target.value)}
               onBlur={onPhoneBlur}

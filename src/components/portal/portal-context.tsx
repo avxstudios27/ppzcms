@@ -9,6 +9,8 @@ type PortalCounter = ReturnType<typeof useCounter> & {
   openFood: boolean;
   registerSearch: { text: string; revision: number };
   setRegisterSearch: (text: string) => void;
+  customerSearch: string;
+  setCustomerSearch: (text: string) => void;
   registerAttempts: RefObject<Map<string, CollectionAttempt>>;
   registerPaymentDrafts: Record<string, PaymentDraft>;
   saveRegisterPaymentDraft: (id: string, draft?: PaymentDraft) => void;

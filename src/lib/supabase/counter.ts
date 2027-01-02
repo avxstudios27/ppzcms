@@ -4,6 +4,7 @@ import { getMachine } from "../catalog";
 import type { ActivitySelection, CounterRepository, FoodLine, MenuProduct, Order, Refund, Session } from "../counter-types";
 import { CounterError, occupiedMachines } from "../order";
 import { setServerClock } from "../floor-clock";
+import type { CustomerCandidate, CustomerContact, CustomerDirectory, CustomerHistory } from "../customers";
 import type { RegisterReceipt } from "../register";
 import { normalizePhone } from "../pricing";
 
@@ -16,6 +17,7 @@ interface SessionRow {
 }
 
 interface OrderRow {
+  customer_id?: string | null; hasCustomerPhone?: boolean;
   id: string; number: number; version: number; calculated_paise: number; final_paise: number;
   balance_paise: number; adjustment_paise: number; has_override: boolean; created_at: string;
   customer: { name: string; phone?: string };
@@ -65,12 +67,12 @@ function mapOrder(row: OrderRow): Order {
   const maggi = row.items.find(({ kind }) => kind === "maggi");
 
   return {
-    id: row.id, number: row.number, version: row.version, sessions, payments, food: row.food,
+    id: row.id, customerId: row.customer_id, hasCustomerPhone: row.hasCustomerPhone, number: row.number, version: row.version, sessions, payments, food: row.food,
     tokenPaise: tokens?.price_paise, legacyMaggiPaise: maggi?.price_paise,
     refunds: row.refunds?.map((refund) => ({ ...refund, receivedAt: Date.parse(refund.receivedAt) })),
     startedAt: Date.parse(row.created_at), calculatedPaise: row.calculated_paise, finalPaise: row.final_paise, balancePaise: row.balance_paise,
     draft: {
-      id: row.id, number: row.number, customerName: row.customer.name, phone: row.customer.phone ?? "",
+      id: row.id, customerId: row.customer_id, number: row.number, customerName: row.customer.name, phone: row.customer.phone ?? "",
       activeSelectionId: groups[0]?.id ?? "", selections: groups, payments,
       extras: { maggi: maggi?.quantity ?? 0, tokens: {
         quantity: tokens?.quantity ?? 0, ...(tokens?.custom_price ? { customPaise: tokens.price_paise } : {}),
@@ -120,6 +122,21 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
 
   return {
     refresh,
+    async readCustomers(query, page, day, signal) {
+      const result = await rpc<Omit<CustomerDirectory, "orders"> & { orders: OrderRow[] }>("ppz_customer_directory",
+        { p_query: query, p_page: page, p_day: day ?? null }, signal);
+      return { ...result, orders: result.orders.map(mapOrder) };
+    },
+    async readCustomerHistory(id, page, day, signal) {
+      const result = await rpc<Omit<CustomerHistory, "orders"> & { orders: OrderRow[] }>("ppz_customer_history",
+        { p_customer: id, p_page: page, p_day: day ?? null }, signal);
+      return { ...result, orders: result.orders.map(mapOrder) };
+    },
+    readContact: (id, orderId, signal) => rpc<CustomerContact>("ppz_customer_contact", { p_customer: id || null, p_order: orderId ?? null }, signal),
+    suggestCustomers: (query, phone, exactOnly, signal) => rpc<CustomerCandidate[]>("ppz_customer_suggestions",
+      { p_query: query, p_phone: phone, p_exact_only: exactOnly }, signal),
+    createCustomer: ({ id, name, phone, allowSharedPhone }) => rpc<string>("ppz_create_customer",
+      { p_id: id, p_name: name, p_phone: phone, p_allow_shared: allowSharedPhone ?? false }),
     async readRegister(day, signal, forExport = false) {
       const data = await rpc<{
         orders: OrderRow[];
@@ -142,7 +159,7 @@ export function supabaseCounter(client: SupabaseClient, staffId: string): Counte
       const phone = normalizePhone(draft.phone);
       if (phone === null) throw new CounterError("Enter a valid Indian mobile number.");
       const order = merge(mapOrder(await rpc<OrderRow>("ppz_start", { p_draft: { ...draft, phone } })));
-      const confirmation = await storage.confirm(draft, revision, order);
+      const confirmation = await storage.confirm({ ...draft, customerId: order.customerId }, revision, order);
       return { ...confirmation, orders };
     },
     async startSale(draft) {

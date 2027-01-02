@@ -9,7 +9,7 @@ import { Artwork } from "./artwork";
 const navigation = [
   { label: "Live floor", icon: "floor", href: "/live-floor/" },
   { label: "Daily register", icon: "book", href: "/daily-register/" },
-  { label: "Customers", icon: "users" },
+  { label: "Customers", icon: "users", href: "/customers/" },
   { label: "Owner panel", icon: "lock" },
 ];
 

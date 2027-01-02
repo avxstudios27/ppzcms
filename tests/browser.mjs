@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { chromium } from "playwright";
 import { runFloorBrowser, runProtectedExport } from "./floor-browser.mjs";
+import { runCustomersBrowser } from "./customers-browser.mjs";
 import { runRegisterBrowser } from "./register-browser.mjs";
 import { runConnectionBrowser } from "./connection-browser.mjs";
 
@@ -357,6 +358,7 @@ try {
   browser = await chromium.launch({ channel: process.env.PPZ_BROWSER_CHANNEL ?? (process.platform === "darwin" ? "chrome" : undefined) });
   if (process.env.PPZ_CHECK_CONNECTION === "1") await runConnectionBrowser(browser, base);
   else if (process.env.PPZ_CHECK_AUTH === "1") await runProtectedExport(browser, base);
+  else if (process.env.PPZ_CUSTOMERS_ONLY === "1") await runCustomersBrowser(browser, base);
   else if (process.env.PPZ_REGISTER_ONLY === "1") await runRegisterBrowser(browser, base);
   else if (process.env.PPZ_FLOOR_ONLY === "1") await runFloorBrowser(browser, base);
   else {
@@ -364,6 +366,7 @@ try {
     await runBlankWorkflow(browser, base);
     await runFloorBrowser(browser, base);
     await runRegisterBrowser(browser, base);
+    await runCustomersBrowser(browser, base);
   }
 } finally {
   await browser?.close();

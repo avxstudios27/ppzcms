@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Artwork } from "@/components/portal/artwork";
 import { Field, MoneyInput, WholeInput } from "@/features/new-entry/fields";
 import { getActivity, machines } from "@/lib/catalog";
-import type { Draft, Extras, FoodPick, Machine, MenuProduct, PaymentDraft, RecordedPayment, TimeChoice } from "@/lib/counter-types";
+import type { Extras, FoodPick, Machine, MenuProduct, PaymentDraft, RecordedPayment, TimeChoice } from "@/lib/counter-types";
 import { machineName } from "@/lib/floor";
 import { amountInput, durationLabel, money, packagePrice, parseAmount, tokensPrice, validMinutes } from "@/lib/pricing";
 
@@ -35,12 +35,7 @@ export function Row({ label, children }: { label: ReactNode; children: ReactNode
   return <div className="bill-row drawer-row"><span>{label}</span><strong>{children}</strong></div>;
 }
 
-export function CustomerFields({ draft, onChange }: { draft: Draft; onChange: (draft: Draft) => void }) {
-  return <>
-    <Field label="Customer name" hint="Optional"><input className="control" autoComplete="off" maxLength={100} placeholder="Walk-in" value={draft.customerName} onChange={(e) => onChange({ ...draft, customerName: e.target.value })} /></Field>
-    <Field label="Phone number" hint="Optional"><input className="control" type="tel" inputMode="tel" maxLength={20} placeholder="+91" value={draft.phone} onChange={(e) => onChange({ ...draft, phone: e.target.value })} /></Field>
-  </>;
-}
+export { CustomerFields } from "@/features/customers/customer-fields";
 
 export function DurationFields({ machine, time, onChange }: { machine: Machine; time: TimeChoice | null; onChange: (time: TimeChoice) => void }) {
   const options = machine.activityId === "air-hockey" ? [15, 30, 60, 90, 120] : [30, 60, 90, 120];

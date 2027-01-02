@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 const fixtureOrigin = "http://127.0.0.1:54555";
+const customerId = "ad068bd6-c1f4-4ba9-8e45-499e72e07bf1";
 const user = {
   id: "6659a7a0-18c9-4f5e-b04f-ffc84ffc3c94", aud: "authenticated",
   role: "authenticated", email: "operator@example.test", app_metadata: {}, user_metadata: {},
@@ -23,6 +24,7 @@ export async function runConnectionBrowser(browser, base) {
   let waitingForConfirmation = false;
   let databaseReady = true;
   let orders = [];
+  let contactReads = 0;
   let registerReady = false;
   let collectWrites = 0;
   let allowPaymentLookup = true;
@@ -74,7 +76,7 @@ export async function runConnectionBrowser(browser, base) {
       assert.equal(draft.customerName, "Counter connection fixture");
       assert.equal(draft.selections[0].machines[0].machineId, "ps5-01");
       const order = {
-        id: draft.id, number: 1001, version: 0, calculated_paise: 7000, final_paise: 7000,
+        id: draft.id, customer_id: customerId, number: 1001, version: 0, calculated_paise: 7000, final_paise: 7000,
         balance_paise: 7000, adjustment_paise: 0, has_override: false, customer: { name: draft.customerName, phone: "" },
         created_at: new Date().toISOString(), items: [], payments: [],
         sessions: [{
@@ -117,6 +119,22 @@ export async function runConnectionBrowser(browser, base) {
         order.version++;
       }
       return respond({ message: "Fixture response lost after saving" }, 503);
+    }
+    if (path.endsWith("/ppz_customer_directory") || path.endsWith("/ppz_customer_history")) {
+      const order = orders[0];
+      const summary = {
+        id: customerId, name: order.customer.name, hasPhone: true, visits: 1, lastVisit: Date.parse(order.created_at),
+        topActivity: "PS5", billed: order.final_paise, due: order.balance_paise,
+      };
+      if (path.endsWith("/ppz_customer_history")) return respond({ customer: summary, orders, total: 1 });
+      const { p_query: query } = request.postDataJSON();
+      assert.ok(query === "" || query === "3210");
+      return respond({ customers: [summary], orders: [], total: 1, distinctCustomers: 1, unlinked: 0 });
+    }
+    if (path.endsWith("/ppz_customer_contact")) {
+      assert.equal(request.postDataJSON().p_customer, customerId);
+      contactReads++;
+      return respond({ id: customerId, name: orders[0].customer.name, phone: "9876543210" });
     }
     return respond({ message: "Unexpected fixture request" }, 404);
   });
@@ -179,7 +197,19 @@ export async function runConnectionBrowser(browser, base) {
   await button(drawer, "Close drawer").click();
   await page.locator(".register-table").getByText("₹20 left", { exact: true }).waitFor();
 
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Customers" }).click();
+  await page.getByRole("searchbox", { name: "Search customers by name or phone" }).fill("3210");
+  const directory = page.getByRole("table", { name: "Customer directory" });
+  const reveal = button(directory, "Show phone number for Counter connection fixture");
+  await reveal.waitFor();
+  assert.equal(contactReads, 0);
+  await reveal.hover();
+  await page.getByRole("tooltip").filter({ hasText: "+91 9876543210" }).waitFor();
+  assert.equal(contactReads, 1);
+  await button(directory, "View history for Counter connection fixture").click();
+  await page.getByRole("region", { name: "Customer history" }).getByText("₹20 left", { exact: true }).waitFor();
+
   assert.deepEqual(browserErrors, []);
   await context.close();
-  console.log("Passed Realtime failure fallback, database-offline draft protection, and successful retry over authenticated REST, confirmed Realtime reconnection, and register failure, stale-query, staff export, and uncertain-payment handling.");
+  console.log("Passed Realtime failure fallback, database-offline draft protection, and successful retry over authenticated REST, confirmed Realtime reconnection, and register failure, stale-query, staff export, uncertain-payment handling, and authenticated customer search, contact reveal, and history.");
 }

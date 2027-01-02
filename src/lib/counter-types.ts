@@ -1,3 +1,4 @@
+import type { CustomerCandidate, CustomerContact, CustomerDirectory, CustomerHistory, CreateCustomer } from "./customers.ts";
 import type { RegisterDay } from "./register.ts";
 
 export type ActivityId = "ps5" | "ps4" | "racing" | "pool" | "air-hockey";
@@ -78,6 +79,8 @@ export interface Refund {
 }
 
 export interface Draft {
+  customerId?: string | null;
+  allowSharedPhone?: boolean;
   id: string;
   number: number;
   customerName: string;
@@ -115,6 +118,8 @@ export interface Session {
 }
 
 export interface Order {
+  customerId?: string | null;
+  hasCustomerPhone?: boolean;
   version?: number;
   food?: FoodLine[];
   refunds?: Refund[];
@@ -137,6 +142,7 @@ export interface CounterSnapshot {
   nextNumber: number;
   draft: Draft;
   orders: Order[];
+  customers?: CustomerContact[];
   confirmationId: string | null;
   operations?: Record<string, string>;
   menu?: MenuProduct[];
@@ -171,6 +177,11 @@ export interface FloorCommand {
 
 export interface CounterRepository {
   refresh(): Promise<FloorSnapshot>;
+  readCustomers(query: string, page: number, day?: string, signal?: AbortSignal): Promise<CustomerDirectory>;
+  readCustomerHistory(id: string, page: number, day?: string, signal?: AbortSignal): Promise<CustomerHistory>;
+  readContact(customerId: string, orderId?: string, signal?: AbortSignal): Promise<CustomerContact>;
+  suggestCustomers(query: string, phone: string, exactOnly: boolean, signal?: AbortSignal): Promise<CustomerCandidate[]>;
+  createCustomer(input: CreateCustomer): Promise<string>;
   readRegister(day: string, signal?: AbortSignal, forExport?: boolean): Promise<RegisterDay>;
   readBill(id: string, signal?: AbortSignal): Promise<Order>;
   watch(onChange: () => void, onConnection: (connected: boolean) => void): () => void;

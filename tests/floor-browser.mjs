@@ -309,7 +309,7 @@ export async function runFloorBrowser(browser, base) {
 
 export async function runProtectedExport(browser, base) {
   const page = await browser.newPage();
-  for (const path of ["/", "/live-floor/", "/new-entry/", "/login/", "/daily-register/"]) {
+  for (const path of ["/", "/live-floor/", "/new-entry/", "/login/", "/daily-register/", "/customers/"]) {
     await page.goto(base + path);
     await page.getByRole("heading", { name: "PowerPlay Zone" }).waitFor();
     assert.equal(await page.getByRole("heading", { name: "Live floor" }).count(), 0);

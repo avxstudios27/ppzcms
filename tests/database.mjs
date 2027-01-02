@@ -251,7 +251,83 @@ try {
   await role("anon");
   await assert.rejects(register("2025-12-31"), /permission denied/);
 
-  console.log("Passed PostgreSQL migrations, RLS and grants, authorized staff writes, atomic start, active-machine exclusion, historical food costs, audited corrections, atomic game switching, checkout, refunds, Quick Sale, payment idempotency, IST register boundaries, day-of-collection attribution, and owner-only export.");
+  async function customers(query = "", day = null, page = 0) {
+    const { rows: [row] } = await db.query("select public.ppz_customer_directory($1, $2, $3::date) as result", [query, page, day]);
+    return row.result;
+  }
+  async function history(customerId, day = null) {
+    const { rows: [row] } = await db.query("select public.ppz_customer_history($1::uuid, 0, $2::date) as result", [customerId, day]);
+    return row.result;
+  }
+  function createProfile(id, name, phone = "", shared = false) {
+    return db.query("select public.ppz_create_customer($1::uuid, $2, $3, $4)", [id, name, phone, shared]);
+  }
+  const add = (name, paise, options = {}) => ({
+    id: randomUUID(), customerName: name, phone: "", selections: [], payments: [],
+    extras: { maggi: 0, tokens: { quantity: 3, customPaise: paise } }, ...options,
+  });
+
+  await assert.rejects(customers(), /permission denied/);
+  await role("authenticated", outsider);
+  await assert.rejects(customers(), /Staff access/);
+  await assert.rejects(db.query("select public.ppz_customer_contact($1::uuid, null)", [archive.customer_id]), /Staff access/);
+  await role("authenticated", second);
+  const groupProfile = await history(archive.customer_id, "2025-12-31");
+  assert.deepEqual([groupProfile.customer.visits, groupProfile.customer.billed, groupProfile.customer.due, groupProfile.customer.topActivity], [1, 82_000, 0, "PS5"]);
+  const phoneSearch = await customers("+91 (98765) 43210");
+  assert.equal(phoneSearch.total, 1);
+  assert.equal(phoneSearch.customers[0].hasPhone, true);
+  assert.equal(phoneSearch.customers[0].phone, undefined);
+  assert.equal(groupProfile.orders[0].customer.phone, undefined);
+  assert.equal(groupProfile.orders[0].hasCustomerPhone, true);
+  const suggestion = (await db.query("select public.ppz_customer_suggestions($1, $2) as result", ["3210", ""])).rows[0].result[0];
+  assert.equal(suggestion.id, archive.customer_id);
+  assert.equal(suggestion.maskedPhone, "•••• 3210");
+  await assert.rejects(db.query("select phone from public.ppz_customers"), /permission denied/);
+  await assert.rejects(db.query("select phone from public.ppz_order_customer_snapshots"), /permission denied/);
+
+  const reusable = randomUUID();
+  await createProfile(reusable, 'आशा "Patel"');
+  await createProfile(reusable, 'आशा "Patel"');
+  assert.equal((await customers("आशा")).total, 1);
+  assert.equal((await history(reusable)).customer.visits, 0);
+  await assert.rejects(createProfile(randomUUID(), "Shared member", "9876543210"), /saved customer uses/);
+  const shared = randomUUID();
+  await createProfile(shared, "Shared member", "9876543210", true);
+  assert.equal((await customers("3210")).total, 2);
+  await assert.rejects(rpc("ppz_start", add("New person", 2000, { phone: "9876543210" })), /saved customer uses/);
+  await assert.rejects(rpc("ppz_start", add("Shared member", 2000, { phone: "9876543210", customerId: archive.customer_id })), /details changed/);
+
+  const linkedBills = [];
+  for (const total of [22_000, 2000, 34_000, 25_000]) {
+    const saleDraft = add('आशा "Patel"', total, { customerId: reusable });
+    const created = await rpc("ppz_start", saleDraft);
+    assert.equal(created.customer_id, reusable);
+    assert.equal((await rpc("ppz_start", saleDraft)).id, created.id);
+    linkedBills.push(created);
+  }
+  const relative = await rpc("ppz_start", add("Shared member", 2000, { customerId: shared, phone: "9876543210" }));
+  const stranger = await rpc("ppz_start", add('आशा "Patel"', 2000));
+  assert.notEqual(stranger.customer_id, reusable);
+  const anonymous = await rpc("ppz_start", add("", 2000));
+  assert.equal(anonymous.customer_id, null);
+  assert.equal(anonymous.customer.name, "Walk-in");
+  const profile = await history(reusable);
+  assert.deepEqual([profile.customer.billed, profile.customer.visits, profile.customer.topActivity], [83_000, 4, "Arcade"]);
+  assert.equal((await customers("आशा")).total, 2);
+
+  await db.exec("reset role");
+  const unlinked = await db.query("insert into public.ppz_orders (id, customer_id, created_by, created_at) values (gen_random_uuid(), null, $1, $2) returning id", [second, opening]);
+  await db.query("insert into public.ppz_order_customer_snapshots values ($1, $2, '')", [unlinked.rows[0].id, 'आशा "Patel"']);
+  await db.query("update public.ppz_orders set created_at = $1 where id in ($2, $3, $4, $5)", [opening, linkedBills[0].id, relative.id, anonymous.id, stranger.id]);
+  await role("authenticated", second);
+  const datedCustomers = await customers("", "2025-12-31");
+  assert.deepEqual([datedCustomers.total, datedCustomers.distinctCustomers, datedCustomers.unlinked], [5, 4, 1]);
+  assert.equal(datedCustomers.orders.find(({ id }) => id === unlinked.rows[0].id).customer_id, null);
+  assert.equal((await history(reusable, "2025-12-31")).total, 1);
+  assert.equal((await history(reusable, "2025-12-31")).customer.visits, 4);
+
+  console.log("Passed PostgreSQL migrations, RLS and grants, authorized staff writes, atomic start, active-machine exclusion, historical food costs, audited corrections, atomic game switching, checkout, refunds, Quick Sale, payment idempotency, IST register boundaries, day-of-collection attribution, owner-only export, customer authorization and identity, private phone lookup, and visit aggregation.");
 } finally {
   await db.close();
 }

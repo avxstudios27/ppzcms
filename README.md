@@ -1,6 +1,6 @@
 # PowerPlay Zone · Counter portal
 
-Live Floor is the counter workspace at `/` and `/live-floor/`. Click a machine to start or manage a session. The Live Floor header opens Quick Sale. Daily register opens at `/daily-register/` from the sidebar and Recent payments. The original entry form remains at `/new-entry/` for bookmarks and existing drafts. Authorized staff sign in with email and password.
+Live Floor is the counter workspace at `/` and `/live-floor/`. Click a machine to start or manage a session. The Live Floor header opens Quick Sale. Daily register opens at `/daily-register/` from the sidebar and Recent payments. Customers opens at `/customers/`. The original entry form remains at `/new-entry/` for bookmarks and existing drafts. Authorized staff sign in with email and password.
 
 ## Run locally
 
@@ -112,3 +112,17 @@ The register reads existing orders, receipts, refunds and item snapshots. Apply 
 To review on loopback, run `NEXT_PUBLIC_PPZ_LOCAL_DEMO=1 npm run dev -- --hostname 127.0.0.1` and open `/daily-register/`. Start a session or record a sale from Live Floor to populate the register in that browser. Run `PPZ_REGISTER_ONLY=1 npm run test:browser` after a demo static build for the register fixture and screenshots in `test-results/`. For the authenticated connection fixture, build with the test-only URL and key used in `tests/connection-browser.mjs` and run `PPZ_CHECK_CONNECTION=1 npm run test:browser`.
 
 The register page, calendar, phone reveal, and bill drawer live in `src/app/daily-register/` and `src/features/daily-register/`. Date, ledger, and CSV rules live in `src/lib/register-date.ts` and `src/lib/register.ts`. Shared shell, floor links, payment fields, and repository changes reuse the current app and its single Realtime subscription. Register verification is in `tests/register.test.ts`, `tests/register-browser.mjs`, `tests/database.mjs`, and `tests/connection-browser.mjs`.
+
+
+## Milestone 05 · Customers
+
+After Milestone 04, run [202612310005_customers.sql](supabase/migrations/202612310005_customers.sql) once in Supabase **SQL Editor → New query** before publishing the updated assets. For a fresh test project, run all five migrations in filename order. The migration preserves every existing bill and customer ID. It copies existing names and numbers into a private bill snapshot, then uses those snapshots for historical display. The same staff gate protects the directory, profile, suggestions and on-demand phone reveal.
+
+- A visit is one saved order. Sessions, food, extensions, switches and later receipts stay on that visit. Top activity counts a category once per visit and uses its most recent occurrence to break ties. Profile billing and outstanding use the saved bill totals and balances.
+- Staff explicitly select a returning customer. An exact-number match prompts staff to choose a profile or confirm that a different customer shares the number. Name-only and phone-only visits remain available. An anonymous order uses an empty customer link and remains visible in Daily Register.
+- Older Supabase bills retain their original links, including separate legacy records with matching names or numbers. Imported or local dated visits with a name and no trustworthy ID show **Unlinked** with a link to the original bill. Review those bills individually against confirmed customer information before any future relinking.
+- Only the active staff session can request a saved phone number. Directory responses contain a phone-availability flag, suggestions contain a masked hint, and search terms stay in memory. The register payment drawer handles collection from a customer profile.
+
+The new page, profile, date controls and creation drawer live under `src/app/customers/` and `src/features/customers/`. The sidebar, utility search and existing checkout drawers reuse the current portal components. The SQL, browser adapter and Supabase adapter implement the same customer identity rules.
+
+For an isolated review, build with `NEXT_PUBLIC_PPZ_LOCAL_DEMO=1 npm run build` and run `PPZ_CUSTOMERS_ONLY=1 npm run test:browser`. Captures appear in `test-results/`. The PostgreSQL fixture covers migration permissions, repeat submissions, shared phones and visit totals. The authenticated browser fixture uses intercepted API responses. Hosted Supabase needs its own smoke test after applying the migration.

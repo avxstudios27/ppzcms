@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { CreateCustomer } from "@/lib/customers";
 import { createSelection, getActivity, getMachine } from "@/lib/catalog";
 import { CounterError } from "@/lib/order";
 import { agreePrice, getBill } from "@/lib/pricing";
@@ -268,7 +269,16 @@ export function useCounter(repository: CounterRepository, demo: boolean) {
     }
   }
 
+  async function createCustomer(input: CreateCustomer) {
+    assertWritable();
+    const id = await repository.createCustomer(input);
+    setDataRevision((revision) => revision + 1);
+    return id;
+  }
+
   return {
+    readCustomers: repository.readCustomers, readCustomerHistory: repository.readCustomerHistory,
+    readContact: repository.readContact, suggestCustomers: repository.suggestCustomers, createCustomer,
     readRegister: repository.readRegister, readBill: repository.readBill, dataRevision,
     draft, orders, menu, startSale, save, saveState, busy, error, demo, connection, mutate,
     confirmation: orders.find((order) => order.id === snapshot?.confirmationId),

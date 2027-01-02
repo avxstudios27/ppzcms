@@ -84,6 +84,7 @@ export function createOrder(draft: Draft, existing: Order[], startedAt: number):
 
   return {
     id: draft.id,
+    customerId: draft.customerId,
     version: 0,
     number: draft.number,
     draft: { ...draft, customerName: draft.customerName.trim() || "Walk-in", phone },

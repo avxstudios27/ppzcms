@@ -1,6 +1,8 @@
 import { createDraft } from "./catalog.ts";
 import { CounterError, createOrder, occupiedMachines } from "./order.ts";
 import { demoMenu } from "./food.ts";
+import { isIdentified, localDirectory, localHistory, localSuggestions, sharedPhoneMessage, linkCustomerToDraft, type CreateCustomer } from "./customers.ts";
+import { normalizePhone } from "./pricing.ts";
 import { localRegisterDay } from "./register.ts";
 import { applyFloorAction } from "./floor.ts";
 import type { CounterRepository, CounterSnapshot, Draft, Order } from "./counter-types.ts";
@@ -98,11 +100,65 @@ function assertCurrent(state: CounterSnapshot, draft: Draft, revision: number) {
   }
 }
 
+function createLocalCustomer(state: CounterSnapshot, input: CreateCustomer) {
+  const name = input.name.trim();
+  const phone = normalizePhone(input.phone);
+  if (!name || name.length > 100 || phone === null) throw new CounterError("Enter a customer name and a valid optional Indian mobile number.");
+  const customers = state.customers ?? [];
+  const prior = customers.find(({ id }) => id === input.id);
+  if (prior) {
+    if (prior.name === name && prior.phone === phone) return state;
+    throw new CounterError("This customer request was already used. Review the saved profile.");
+  }
+  if (phone && !input.allowSharedPhone && customers.some((customer) => customer.phone === phone)) throw new CounterError(sharedPhoneMessage);
+  return { ...state, customers: [...customers, { id: input.id, name, phone }] };
+}
+
+function resolveLocalCustomer(state: CounterSnapshot, draft: Draft) {
+  const name = draft.customerName.trim() || "Walk-in";
+  const phone = normalizePhone(draft.phone);
+  if (phone === null) throw new CounterError("Enter a valid 10-digit Indian mobile number.");
+  if (draft.customerId) {
+    const customer = state.customers?.find(({ id }) => id === draft.customerId);
+    if (!customer || customer.name !== name || customer.phone !== phone) throw new CounterError("Customer details changed. Choose the saved customer again.");
+    return { state, draft: linkCustomerToDraft(draft, customer) };
+  }
+  if (!isIdentified(name, phone)) return { state, draft: { ...draft, customerId: null } };
+  const customer = { id: crypto.randomUUID(), name, phone };
+  return { state: createLocalCustomer(state, { ...customer, allowSharedPhone: draft.allowSharedPhone }), draft: linkCustomerToDraft(draft, customer) };
+}
+
 export function draftCounter(key = stateKey): CounterRepository & {
   confirm(draft: Draft, revision: number, order: Order): Promise<CounterSnapshot>;
 } {
   return {
   refresh: async () => ({ orders: (await transact(key, (state) => state)).orders, menu: demoMenu }),
+  readCustomers: async (query, page, day) => {
+    const state = await transact(key, (state) => state);
+    return localDirectory(state.customers ?? [], state.orders, query, page, day);
+  },
+  readCustomerHistory: async (id, page, day) => {
+    const state = await transact(key, (state) => state);
+    const customer = state.customers?.find((item) => item.id === id);
+    if (!customer) throw new CounterError("This customer is unavailable.");
+    return localHistory(customer, state.orders, page, day);
+  },
+  readContact: async (customerId, orderId) => {
+    const state = await transact(key, (state) => state);
+    const order = orderId ? state.orders.find(({ id }) => id === orderId) : undefined;
+    if (order) return { id: order.id, name: order.draft.customerName, phone: order.draft.phone };
+    const customer = state.customers?.find(({ id }) => id === customerId);
+    if (!customer) throw new CounterError("This customer is unavailable.");
+    return customer;
+  },
+  suggestCustomers: async (query, phone, exactOnly) => {
+    const state = await transact(key, (state) => state);
+    return localSuggestions(state.customers ?? [], state.orders, query, phone, exactOnly);
+  },
+  createCustomer: async (input) => {
+    await transact(key, (state) => createLocalCustomer(state, input));
+    return input.id;
+  },
   readRegister: async (day) => localRegisterDay((await transact(key, (state) => state)).orders, day),
   readBill: async (id) => {
     const order = (await transact(key, (state) => state)).orders.find((order) => order.id === id);
@@ -147,10 +203,11 @@ export function draftCounter(key = stateKey): CounterRepository & {
     if (existing && state.confirmationId === existing.id) return state;
     assertCurrent(state, draft, revision);
 
-    const order = createOrder(draft, state.orders, Date.now());
+    const resolved = resolveLocalCustomer(state, draft);
+    const order = createOrder(resolved.draft, state.orders, Date.now());
     return {
-      ...state,
-      draft,
+      ...resolved.state,
+      draft: resolved.draft,
       revision: state.revision + 1,
       confirmationId: order.id,
       orders: [...state.orders, order],
@@ -159,8 +216,9 @@ export function draftCounter(key = stateKey): CounterRepository & {
   startSale: async (draft) => {
     const state = await transact(key, (previous) => {
       if (previous.orders.some(({ id }) => id === draft.id)) return previous;
-      const order = createOrder({ ...draft, number: previous.nextNumber }, previous.orders, Date.now());
-      return { ...previous, nextNumber: previous.nextNumber + 1, orders: [...previous.orders, order] };
+      const resolved = resolveLocalCustomer(previous, draft);
+      const order = createOrder({ ...resolved.draft, number: previous.nextNumber }, previous.orders, Date.now());
+      return { ...resolved.state, nextNumber: previous.nextNumber + 1, orders: [...previous.orders, order] };
     });
     return state.orders.find(({ id }) => id === draft.id)!;
   },

@@ -116,10 +116,11 @@ function CounterApp({ repository, demo, children, onSignOut, message }: PortalCh
       return next;
     });
   }, []);
+  const [customerSearch, setCustomerSearch] = useState("");
   const [registerSearch, updateRegisterSearch] = useState({ text: "", revision: 0 });
   const setRegisterSearch = (text: string) => updateRegisterSearch((previous) => ({ text, revision: previous.revision + 1 }));
   return (
-    <CounterProvider value={{ ...counter, openFood, setOpenFood, quickSale, setQuickSale, registerSearch, setRegisterSearch, registerAttempts, registerPaymentDrafts, saveRegisterPaymentDraft }}>
+    <CounterProvider value={{ ...counter, openFood, setOpenFood, quickSale, setQuickSale, registerSearch, setRegisterSearch, customerSearch, setCustomerSearch, registerAttempts, registerPaymentDrafts, saveRegisterPaymentDraft }}>
       <NotificationProvider orders={counter.orders} demo={demo} ready={Boolean(counter.draft)}>
         <PortalShell saveState={counter.saveState} orders={counter.orders} onSignOut={onSignOut} demo={demo}>
           {message && <p className="error-banner" role="alert">{message}</p>}

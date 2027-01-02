@@ -19,11 +19,14 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", {
 export function TopBar({ orders, demo }: { orders: Order[]; demo: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [localQuery, setLocalQuery] = useState("");
-  const isRegister = usePathname().replace(/\/$/, "") === "/daily-register";
-  const { registerSearch, setRegisterSearch } = usePortalCounter();
-  const query = isRegister ? registerSearch.text : localQuery;
-  const setQuery = isRegister ? setRegisterSearch : setLocalQuery;
-  const searchLabel = isRegister ? "Search bills by name, phone, number or item" : "Search customer, phone or bill number";
+  const path = usePathname().replace(/\/$/, "");
+  const isRegister = path === "/daily-register";
+  const isCustomers = path === "/customers";
+  const isPageSearch = isRegister || isCustomers;
+  const { registerSearch, setRegisterSearch, customerSearch, setCustomerSearch } = usePortalCounter();
+  const query = isRegister ? registerSearch.text : isCustomers ? customerSearch : localQuery;
+  const setQuery = isRegister ? setRegisterSearch : isCustomers ? setCustomerSearch : setLocalQuery;
+  const searchLabel = isRegister ? "Search bills by name, phone, number or item" : isCustomers ? "Search customers by name or phone" : "Search customer, phone or bill number";
   const [searching, setSearching] = useState(false);
   const timestamp = useFloorClock();
   const now = timestamp ? new Date(timestamp) : null;
@@ -49,7 +52,7 @@ export function TopBar({ orders, demo }: { orders: Order[]; demo: boolean }) {
   const term = query.trim().toLowerCase();
   const phoneTerm = term.replace(/[\s().-]/g, "").replace(/^\+91/, "");
   const orderTerm = term.replace(/^(order\s*)?#?\s*/, "");
-  const results = !isRegister && term ? orders.filter((order) =>
+  const results = !isPageSearch && term ? orders.filter((order) =>
     order.draft.customerName.toLowerCase().includes(term)
       || (/^\d+$/.test(orderTerm) && String(order.number).includes(orderTerm))
       || (/^\d+$/.test(phoneTerm) && order.draft.phone.includes(phoneTerm)),
@@ -62,7 +65,7 @@ export function TopBar({ orders, demo }: { orders: Order[]; demo: boolean }) {
         <input
           type="search"
           aria-label={searchLabel}
-          aria-describedby={!isRegister && searching && term ? "local-search-results" : undefined}
+          aria-describedby={!isPageSearch && searching && term ? "local-search-results" : undefined}
           ref={input}
           value={query}
           placeholder={isRegister ? "Search this day’s bills" : searchLabel}
@@ -72,14 +75,14 @@ export function TopBar({ orders, demo }: { orders: Order[]; demo: boolean }) {
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.stopPropagation();
-              if (isRegister) setQuery("");
+              if (isPageSearch) setQuery("");
               setSearching(false);
             }
           }}
         />
-        {isRegister && query && <button className="text-button register-clear-search" type="button" onClick={() => { setQuery(""); input.current?.focus(); }}>Clear</button>}
+        {isPageSearch && query && <button className="text-button register-clear-search" type="button" onClick={() => { setQuery(""); input.current?.focus(); }}>Clear</button>}
         <kbd>/</kbd>
-        {!isRegister && searching && term && (
+        {!isPageSearch && searching && term && (
           <div id="local-search-results" className="search-results" aria-live="polite">
             <strong>{demo ? "Local orders" : "Counter orders"}</strong>
             {results.length ? (

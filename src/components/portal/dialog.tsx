@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { Artwork } from "./artwork";
 
-export function Dialog({ title, children, onClose, className = "", orderId, drawer = false, dismissOutside = false }: { title: string; children: ReactNode; onClose: () => void; className?: string; orderId?: string; drawer?: boolean; dismissOutside?: boolean }) {
+export function Dialog({ title, children, onClose, className = "", orderId, drawer = false, dismissOutside = false, style }: { title: string; children: ReactNode; onClose: () => void; className?: string; orderId?: string; drawer?: boolean; dismissOutside?: boolean; style?: CSSProperties }) {
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -24,6 +24,7 @@ export function Dialog({ title, children, onClose, className = "", orderId, draw
   return (
     <dialog
       ref={dialog}
+      style={style}
       className={`portal-dialog ${className}`}
       aria-labelledby={drawer ? undefined : heading}
       aria-label={drawer ? title : undefined}

@@ -21,7 +21,8 @@ function moveMonth(day: string, offset: number) {
   return shiftDay(target, Math.min(date, lastDay) - 1);
 }
 
-export function RegisterCalendar({ day, today, onClose, onApply }: {
+export function RegisterCalendar({ day, today, onClose, onApply, anchor }: {
+  anchor?: { top: number; left: number };
   day: string;
   today: string;
   onClose: () => void;
@@ -62,7 +63,7 @@ export function RegisterCalendar({ day, today, onClose, onApply }: {
     navigate(target, true);
   }
 
-  return <Dialog title="Choose a date" className="register-calendar" dismissOutside onClose={onClose}>
+  return <Dialog title="Choose a date" className="register-calendar" style={anchor ? { inset: `${anchor.top}px auto auto ${anchor.left}px`, margin: 0 } : undefined} dismissOutside onClose={onClose}>
     <div className="dialog-body register-calendar-body">
       <div className="register-calendar-controls">
         <button type="button" className="outline-button" aria-label="Previous month" disabled={year === 1900 && month === 1} onClick={() => navigate(moveMonth(focused, -1), false)}><Artwork name="back" size={16} /></button>

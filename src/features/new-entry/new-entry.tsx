@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/portal/dialog";
 import { usePortalCounter } from "@/components/portal/portal-context";
+import { sharedPhoneMessage } from "@/lib/customers";
 import { occupiedMachines } from "@/lib/order";
 import { createSelection, getActivity, machines } from "@/lib/catalog";
 import type { ActivityId, ActivitySelection, Draft, RecordedPayment, TimeChoice } from "@/lib/counter-types";
@@ -43,6 +44,9 @@ export function NewEntry() {
       {counter.error && (
         <div className="error-banner" role="alert">
           {counter.error}
+          {counter.error === sharedPhoneMessage && counter.draft && <button type="button" className="text-button" onClick={() => {
+            if (counter.draft) counter.save({ ...counter.draft, allowSharedPhone: true });
+          }}>Different customer</button>}
           {counter.saveState === "error" && <button className="text-button" type="button" onClick={counter.retry}>{counter.draft ? "Retry save" : "Try again"}</button>}
         </div>
       )}
@@ -269,6 +273,10 @@ function NewEntryEditor({ counter, draft }: { counter: ReturnType<typeof usePort
   return (
     <>
       {editError && <p className="error-banner" role="alert">{editError}</p>}
+      {draft.customerId && <div className="customer-selection">
+        <span>Using <strong>{draft.customerName}</strong></span>
+        <button type="button" className="text-button" onClick={() => counter.save({ ...draft, customerId: undefined, customerName: "", phone: "", allowSharedPhone: false })}>Change customer</button>
+      </div>}
       <div className="entry-grid">
         <EntryForm
           draft={draft}
@@ -277,7 +285,7 @@ function NewEntryEditor({ counter, draft }: { counter: ReturnType<typeof usePort
           unavailable={unavailable}
           phoneError={phoneError}
           locked={priceEditing || counter.busy}
-          onCustomer={(field, value) => counter.save({ ...draft, [field]: value })}
+          onCustomer={(field, value) => counter.save({ ...draft, [field]: value, allowSharedPhone: field === "phone" ? false : draft.allowSharedPhone })}
           onPhoneBlur={() => setPhoneChecked(true)}
           onActivity={chooseActivity}
           onMachine={toggleMachine}
